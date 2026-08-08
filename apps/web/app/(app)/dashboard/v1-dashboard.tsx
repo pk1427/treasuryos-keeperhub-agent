@@ -8,7 +8,6 @@ import {
   FileJson,
   Loader2,
   ScanLine,
-  ShieldCheck,
   Table2,
   TriangleAlert,
   type LucideIcon,
@@ -30,7 +29,6 @@ import {
   StatusPill,
   WorkflowStepper,
 } from "@/components/ui/treasury-primitives";
-import { useWallet } from "@/components/wallet/context";
 import { useTreasurySession } from "@/components/treasury/session-context";
 
 const LOADING_STEPS = [
@@ -40,19 +38,13 @@ const LOADING_STEPS = [
   "Calculating risk drivers",
   "Generating report hash",
 ] as const;
-const MANAGE_LIFECYCLE = ["Discover", "Analyze", "Plan", "Execute", "Attest"] as const;
-const ANALYZE_LIFECYCLE = ["Discover", "Analyze", "Understand"] as const;
 const REPORT_REQUEST_TIMEOUT_MS = 60_000;
 
 type StepState = "idle" | "loading" | "done" | "error";
-type Mode = "analyze" | "manage";
 
 export function V1Dashboard() {
-  const wallet = useWallet();
   const session = useTreasurySession();
   const {
-    mode,
-    setMode,
     analyzedAddress: address,
     setAnalyzedAddress: setAddress,
     reportResponse,
@@ -77,11 +69,8 @@ export function V1Dashboard() {
   const report = reportResponse?.report;
   const reportHash = reportResponse?.reportHash;
   const network = process.env.NEXT_PUBLIC_CHAIN ?? "sepolia";
-  const ownerVerified =
-    isKeeperHubManaged ||
-    (Boolean(wallet.address && report?.address) &&
-      wallet.address!.toLowerCase() === report!.address.toLowerCase());
-  const executionUnlocked = mode === "manage" && ownerVerified;
+  const ownerVerified = isKeeperHubManaged;
+  const executionUnlocked = ownerVerified;
   const executionReady = executionUnlocked && executableActions.length > 0;
 
   const largestPosition = useMemo(() => {
@@ -193,7 +182,7 @@ export function V1Dashboard() {
       return {
         title: `Address critical risk: ${primaryRisk.title}`,
         description: primaryRisk.description,
-        cta: executionReady ? "Review execution plan" : mode === "analyze" ? "Switch to Manage mode" : null,
+        cta: executionReady ? "Review execution plan" : "Waiting for agent",
         ctaHref: executionReady ? "/execution" : "#",
       };
     }
@@ -201,7 +190,7 @@ export function V1Dashboard() {
       return {
         title: `Review ${primaryRisk.title}`,
         description: primaryRisk.description,
-        cta: executionReady ? "Review execution plan" : mode === "analyze" ? "Switch to Manage mode" : null,
+        cta: executionReady ? "Review execution plan" : "Waiting for agent",
         ctaHref: executionReady ? "/execution" : "#",
       };
     }
@@ -209,14 +198,14 @@ export function V1Dashboard() {
       return {
         title: `Monitor ${largestPosition.asset} exposure`,
         description: `This position represents ${percent(exposure)} of the portfolio. Review concentration and consider rebalancing if risk thresholds are breached.`,
-        cta: executionReady ? "Review execution plan" : mode === "analyze" ? "Switch to Manage mode" : null,
+        cta: executionReady ? "Review execution plan" : "Waiting for agent",
         ctaHref: executionReady ? "/execution" : "#",
       };
     }
     return {
       title: "Scan a treasury to assess risk",
       description:
-        "Analyze any address read-only, then switch to Manage mode when you are ready to operate your own treasury.",
+        "Paste an Ethereum address above and click Scan Treasury to generate a risk report, stress scenarios, and execution options.",
       cta: null,
       ctaHref: "#",
     };
@@ -227,7 +216,6 @@ export function V1Dashboard() {
     largestPosition,
     exposure,
     executionReady,
-    mode,
   ]);
 
   return (
@@ -240,35 +228,11 @@ export function V1Dashboard() {
                 TreasuryOS Command Center
               </p>
               <h1 className="mt-1 text-2xl font-semibold text-white">
-                Institutional treasury intelligence and execution
+                Autonomous treasury agent
               </h1>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant={mode === "analyze" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setMode("analyze")}
-              >
-                <ScanLine className="h-4 w-4" />
-                Analyze
-              </Button>
-              <Button
-                type="button"
-                variant={mode === "manage" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={async () => {
-                  if (!isKeeperHubManaged && !wallet.address) await wallet.connect();
-                  if (mode === "analyze") setMode("manage");
-                }}
-              >
-                <ShieldCheck className="h-4 w-4" />
-                {isKeeperHubManaged
-                  ? "KeeperHub · managed"
-                  : ownerVerified
-                    ? "Manage · owner verified"
-                    : "Manage"}
-              </Button>
+              <StatusPill tone="info">Sepolia testnet</StatusPill>
             </div>
           </div>
 
@@ -276,9 +240,7 @@ export function V1Dashboard() {
             <div className="flex flex-1 flex-col gap-3 sm:flex-row sm:items-center">
               <label className="flex-1">
                 <span className="text-xs font-medium uppercase text-zinc-500">
-                  {mode === "analyze"
-                    ? "Analyze treasury address"
-                    : "Managed treasury address"}
+                  Analyze treasury address
                 </span>
                 <input
                   value={address}
@@ -288,7 +250,6 @@ export function V1Dashboard() {
                 />
               </label>
               <div className="flex items-center gap-2">
-                <StatusPill tone="info">Sepolia testnet</StatusPill>
                 <Button
                   onClick={() => generateReport()}
                   disabled={reportState === "loading"}
@@ -317,7 +278,6 @@ export function V1Dashboard() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="space-y-6">
               <LifecycleStrip
-                mode={mode}
                 executionUnlocked={executionReady}
                 hasReport={Boolean(report)}
                 hasSimulation={Boolean(session.keeperHubSimulation)}
@@ -331,11 +291,9 @@ export function V1Dashboard() {
                 criticalRiskActive={criticalRiskActive}
                 recommendedAction={recommendedAction}
                 executionUnlocked={executionReady}
-                mode={mode}
                 executableActions={executableActions}
                 actionsLoading={actionsLoading}
                 actionsError={actionsError}
-                onSwitchToManage={() => setMode("manage")}
               />
 
               <RiskAndSimulation riskV2={riskV2} report={report} />
@@ -384,11 +342,9 @@ function TreasuryHealthCard({
   criticalRiskActive,
   recommendedAction,
   executionUnlocked,
-  mode,
   executableActions,
   actionsLoading,
   actionsError,
-  onSwitchToManage,
 }: {
   report: RiskReport;
   reportHash?: string;
@@ -401,11 +357,9 @@ function TreasuryHealthCard({
     ctaHref: string;
   };
   executionUnlocked: boolean;
-  mode: Mode;
   executableActions: Array<{ label: string; fromAsset: string; toAsset: string }>;
   actionsLoading: boolean;
   actionsError: string | null;
-  onSwitchToManage: () => void;
 }) {
   const riskGrade = criticalRiskActive
     ? "CRITICAL"
@@ -451,7 +405,7 @@ function TreasuryHealthCard({
 
         <div className="mt-5 rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-cyan-200">
-            {mode === "manage" ? "Recommended Action" : "Operator Insight"}
+            Agent Recommendation
           </p>
           <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -476,16 +430,11 @@ function TreasuryHealthCard({
                   variant="secondary"
                   size="sm"
                   asChild={recommendedAction.ctaHref !== "#"}
-                  onClick={recommendedAction.ctaHref === "#" ? onSwitchToManage : undefined}
                 >
-                  {recommendedAction.ctaHref !== "#" ? (
-                    <Link href={recommendedAction.ctaHref}>
-                      {recommendedAction.cta}
-                      <ArrowRight className="h-4 w-4" />
-                    </Link>
-                  ) : (
-                    <span>{recommendedAction.cta}</span>
-                  )}
+                  <Link href={recommendedAction.ctaHref}>
+                    {recommendedAction.cta}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
                 </Button>
               ) : null}
             </div>
@@ -631,41 +580,33 @@ function PortfolioSummary({
 }
 
 function LifecycleStrip({
-  mode,
   executionUnlocked,
   hasReport,
   hasSimulation,
   hasAttestation,
 }: {
-  mode: Mode;
   executionUnlocked: boolean;
   hasReport: boolean;
   hasSimulation: boolean;
   hasAttestation: boolean;
 }) {
-  const steps =
-    mode === "manage" ? MANAGE_LIFECYCLE : ANALYZE_LIFECYCLE;
+  const steps = ["Discover", "Analyze", "Plan", "Execute", "Attest"] as const;
 
   let activeStep: string;
   let completedThrough: number;
 
-  if (mode === "analyze") {
-    activeStep = hasReport ? "Analyze" : "Discover";
-    completedThrough = hasReport ? 1 : 0;
+  if (hasAttestation) {
+    activeStep = "Attest";
+    completedThrough = 4;
+  } else if (hasSimulation) {
+    activeStep = "Execute";
+    completedThrough = 3;
+  } else if (executionUnlocked) {
+    activeStep = "Execute";
+    completedThrough = 3;
   } else {
-    if (hasAttestation) {
-      activeStep = "Attest";
-      completedThrough = 4;
-    } else if (hasSimulation) {
-      activeStep = "Execute";
-      completedThrough = 3;
-    } else if (executionUnlocked) {
-      activeStep = "Execute";
-      completedThrough = 3;
-    } else {
-      activeStep = "Plan";
-      completedThrough = 2;
-    }
+    activeStep = hasReport ? "Plan" : "Analyze";
+    completedThrough = hasReport ? 2 : 1;
   }
 
   return (

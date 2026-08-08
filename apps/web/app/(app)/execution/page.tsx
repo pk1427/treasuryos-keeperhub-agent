@@ -6,32 +6,26 @@ import {
   ArrowRight,
   CheckCircle2,
   ExternalLink,
-  Lock,
   Loader2,
   RefreshCw,
   Send,
-  Wallet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { shortenHash } from "@/lib/utils";
-import { useWallet } from "@/components/wallet/context";
 import { useTreasurySession } from "@/components/treasury/session-context";
 import type { ExecutionPlan, PlanStep } from "@/lib/ai/plan-types";
 import { StatusPill, WorkflowStepper } from "@/components/ui/treasury-primitives";
 
-type PlanStatus = "PLANNED" | "NOT_ACTIONABLE" | "APPROVED" | "SIGNED" | "REJECTED" | "STALE";
+const KEEPERHUB_STEPS = ["Generate", "Simulate", "Execute"];
 
 export default function ExecutionPage() {
-  const wallet = useWallet();
   const session = useTreasurySession();
   const {
-    mode,
     analyzedAddress: address,
     reportResponse,
-    connectedWallet,
     isKeeperHubManaged,
     executionResult,
     setExecutionResult,
@@ -39,20 +33,14 @@ export default function ExecutionPage() {
 
   const report = reportResponse?.report;
   const reportHash = reportResponse?.reportHash;
-  const ownerVerified =
-    Boolean(wallet.address && report?.address) &&
-    wallet.address!.toLowerCase() === report!.address.toLowerCase();
   const [plan, setPlan] = useState<ExecutionPlan | null>(null);
   const [planId, setPlanId] = useState<string | null>(null);
-  const [planStatus, setPlanStatus] = useState<PlanStatus | null>(null);
+  const [planStatus, setPlanStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [simulation, setSimulation] = useState<Record<string, unknown> | null>(null);
   const [simulating, setSimulating] = useState(false);
-  const [signed, setSigned] = useState(false);
-  const [selectedExecutionMode, setSelectedExecutionMode] = useState<"direct" | "keeperhub">("direct");
-  const executionMode = isKeeperHubManaged ? "keeperhub" : selectedExecutionMode;
   const [activeTab, setActiveTab] = useState<"live" | "history">("live");
   const [executionHistory, setExecutionHistory] = useState<
     Array<{
@@ -68,57 +56,27 @@ export default function ExecutionPage() {
   >([]);
 
   useEffect(() => {
-    const historyWallet = report?.address ?? wallet.address;
+    const historyWallet = report?.address ?? address;
     if (!historyWallet) return;
     fetch(`/api/execute?wallet=${historyWallet}`)
       .then((response) => response.ok ? response.json() : Promise.reject(new Error("History unavailable")))
       .then(({ history }) => setExecutionHistory(history.map((entry: { id: string; executionId: string | null; createdAt: string; txHash: string; status: string; executionMode: string | null; reportHash: string | null; gasUsed: string | null }) => ({ date: new Date(entry.createdAt).toLocaleString(), txHash: entry.txHash, explorer: `https://sepolia.etherscan.io/tx/${entry.txHash}`, status: entry.status, executionMode: entry.executionMode, reportHash: entry.reportHash, executionId: entry.executionId ?? entry.id, gasUsed: entry.gasUsed }))))
       .catch(() => undefined);
-  }, [wallet.address, report?.address, executionResult]);
+  }, [address, report?.address, executionResult]);
 
-  const locked =
-    mode === "analyze" || (!isKeeperHubManaged && (!connectedWallet || !ownerVerified));
-  const mismatch =
-    Boolean(connectedWallet && report?.address) &&
-    connectedWallet!.toLowerCase() !== report!.address.toLowerCase();
-
-  const isConnected = !!wallet.address;
-  const walletMatches = isConnected && wallet.address && report?.address
-    ? wallet.address.toLowerCase() === report.address.toLowerCase()
-    : false;
-  const canManage = walletMatches || isKeeperHubManaged;
-
-  const effectiveWalletAddressForApi = () => {
-    if (executionMode === "keeperhub") {
-      return wallet.address || report?.address || address || "";
-    }
-    return wallet.address || "";
-  };
-  const keeperHubSteps = ["Generate", "Approve", "Simulate", "Execute"];
-  const directSteps = ["Generate", "Approve", "Simulate", "Sign", "Execute"];
-  const workflowSteps = executionMode === "keeperhub" ? keeperHubSteps : directSteps;
-  const keeperHubActiveStep =
+  const locked = !isKeeperHubManaged;
+  const activeStep =
     planStatus === "SIGNED" || (planStatus === "APPROVED" && simulation)
       ? "Execute"
       : planStatus === "APPROVED"
         ? "Simulate"
-        : "Approve";
-  const directActiveStep =
-    planStatus === "SIGNED" ? "Execute"
-    : planStatus === "APPROVED" ? simulation ? "Sign" : "Simulate"
-    : "Approve";
-  const activeStep = executionMode === "keeperhub" ? keeperHubActiveStep : directActiveStep;
-  const keeperHubCompletedThrough =
+        : "Generate";
+  const completedThrough =
     planStatus === "SIGNED" || (planStatus === "APPROVED" && simulation)
       ? 2
       : planStatus === "APPROVED"
         ? 1
         : 0;
-  const directCompletedThrough =
-    planStatus === "SIGNED" ? 3
-    : planStatus === "APPROVED" ? simulation ? 2 : 1
-    : 0;
-  const completedThrough = executionMode === "keeperhub" ? keeperHubCompletedThrough : directCompletedThrough;
 
   async function loadPlan() {
     if (!report?.address) return;
@@ -152,74 +110,26 @@ export default function ExecutionPage() {
     setError(null);
 
     try {
-      const effectiveWalletAddress =
-        executionMode === "keeperhub"
-          ? wallet.address || (report?.address ?? address)
-          : wallet.address;
-
+      const effectiveWalletAddress = report?.address ?? address;
       if (!effectiveWalletAddress) {
         throw new Error("Wallet address is required");
       }
 
-      if (executionMode === "keeperhub") {
-        const response = await fetch(`/api/execution-plan/${planId}/execute`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ walletAddress: effectiveWalletAddress }),
-        });
-
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error ?? "Execution failed");
-
-        setExecutionResult({
-          txHash: data.txHash,
-          explorer: data.explorerUrl,
-          status: data.status,
-          executionMode: data.executionMode,
-          keeperhub: data.keeperhub,
-        });
-        return;
-      }
-
-      const prepareResponse = await fetch("/api/execute", {
+      const response = await fetch(`/api/execution-plan/${planId}/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phase: "prepare", planId, walletAddress: wallet.address }),
+        body: JSON.stringify({ walletAddress: effectiveWalletAddress }),
       });
 
-      const prepareData = await prepareResponse.json();
-      if (!prepareResponse.ok) throw new Error(prepareData.error ?? "Failed to prepare transaction");
-
-      const transaction = prepareData.transaction;
-      if (!transaction || !transaction.to || !transaction.data) {
-        throw new Error("Invalid transaction preparation response");
-      }
-
-      const txHash = await wallet.sendTransaction({
-        to: transaction.to,
-        data: transaction.data,
-        value: transaction.value,
-        chainId: transaction.chainId,
-      });
-
-      if (!txHash) throw new Error("Wallet did not return a transaction hash");
-
-      const completeResponse = await fetch("/api/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phase: "complete", planId, walletAddress: wallet.address, txHash }),
-      });
-
-      const completeData = await completeResponse.json();
-      if (!completeResponse.ok) throw new Error(completeData.error ?? "Execution completion failed");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Execution failed");
 
       setExecutionResult({
-        txHash: completeData.txHash,
-        explorer: completeData.explorer,
-        status: completeData.status,
-        executionMode: "direct",
-        actualOutput: completeData.actualOutput,
-        postExecution: completeData.postExecution,
+        txHash: data.txHash,
+        explorer: data.explorerUrl,
+        status: data.status,
+        executionMode: data.executionMode,
+        keeperhub: data.keeperhub,
       });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Execution failed");
@@ -251,23 +161,31 @@ export default function ExecutionPage() {
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 sm:px-6 lg:px-8">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300">
-              TreasuryOS — Execution
+              TreasuryOS — Agent Execution
             </p>
             <h1 className="mt-1 text-2xl font-semibold text-white">
-              Execution Plan
+              Agent Execution
             </h1>
             <p className="mt-1 text-sm text-zinc-400">
-              Review a deterministic plan, validate it, and execute through your treasury wallet or KeeperHub.
+              The agent scans the treasury, decides on an action using the risk engine + planner, and executes it onchain via KeeperHub.
             </p>
           </div>
         </div>
       </div>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        {locked && !mismatch ? (
-          <LockedPanel mode={mode} onConnect={wallet.connect} isKeeperHubManaged={isKeeperHubManaged} />
-        ) : locked && mismatch ? (
-          <MismatchedWalletPanel connectedWallet={connectedWallet} analyzedAddress={report?.address ?? address} />
+        {locked ? (
+          <Card className="rounded-xl border-amber-500/30 bg-amber-500/10">
+            <CardContent className="flex items-start gap-3 p-6">
+              <Activity className="mt-0.5 h-5 w-5 text-amber-300" />
+              <div>
+                <p className="font-medium text-amber-200">KeeperHub managed treasury required</p>
+                <p className="mt-1 text-sm text-zinc-400">
+                  This agent executes only through KeeperHub for the configured organization treasury. Scan the managed treasury address to unlock execution.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
         ) : executionResult ? (
           <div className="space-y-6">
             <ExecutionConfirmation result={executionResult} reportHash={reportHash} />
@@ -334,74 +252,28 @@ export default function ExecutionPage() {
               <div className="space-y-6">
                 <section className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4">
                   <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-cyan-200">
-                    {executionMode === "keeperhub"
-                      ? "KeeperHub execution workflow"
-                      : "Direct execution workflow"}
+                    Agent execution workflow
                   </p>
                   <WorkflowStepper
-                    steps={workflowSteps}
+                    steps={KEEPERHUB_STEPS}
                     activeStep={activeStep}
                     completedThrough={completedThrough}
                   />
                   <p className="mt-3 text-xs text-zinc-400">
-                    {executionMode === "keeperhub"
-                      ? "KeeperHub executes this plan server-side through the organization wallet. No MetaMask signing is required."
-                      : "Approval, simulation, and intent signing do not move funds. Only the final Execute action opens your wallet transaction prompt."}
+                    KeeperHub executes this plan server-side through the organization wallet. No MetaMask signing is required.
                   </p>
                 </section>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusPill tone="success">
-                    {executionMode === "keeperhub"
-                      ? "KeeperHub treasury verified"
-                      : "Verified Treasury Owner"}
+                    KeeperHub treasury verified
                   </StatusPill>
                   <StatusPill tone="neutral">
-                    {executionMode === "keeperhub"
-                      ? "Organization wallet"
-                      : `Wallet ${shortenAddress(wallet.address ?? "")}`}
+                    Organization wallet
                   </StatusPill>
                 </div>
-                <ExecutionTicket
-                  plan={plan}
-                  planStatus={planStatus ?? "PLANNED"}
-                  simulationPassed={Boolean((simulation as { overallSuccess?: boolean } | null)?.overallSuccess)}
-                  slippageBps={slippageBps}
-                  minReceived={minReceived}
-                  executionMode={executionMode}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-zinc-500 uppercase tracking-wide">Execution Mode</span>
-                  <div className="flex rounded-lg border border-white/10 bg-zinc-950/50 p-0.5">
-                    <button
-                      type="button"
-                      disabled={planStatus !== "PLANNED"}
-                      className={cn(
-                        "rounded-md px-3 py-1.5 text-xs font-medium transition",
-                        executionMode === "direct"
-                          ? "bg-cyan-400/10 text-cyan-300"
-                          : "text-zinc-500 hover:text-zinc-300"
-                      )}
-                      onClick={() => setSelectedExecutionMode("direct")}
-                    >
-                      Direct Execution
-                    </button>
-                    <button
-                      type="button"
-                      disabled={planStatus !== "PLANNED"}
-                      className={cn(
-                        "rounded-md px-3 py-1.5 text-xs font-medium transition",
-                        executionMode === "keeperhub"
-                          ? "bg-violet-400/10 text-violet-300"
-                          : "text-zinc-500 hover:text-zinc-300"
-                      )}
-                      onClick={() => setSelectedExecutionMode("keeperhub")}
-                    >
-                      KeeperHub Execution
-                    </button>
-                  </div>
-                </div>
+                <AgentReasoningCard plan={plan} planStatus={planStatus ?? "PLANNED"} simulationPassed={Boolean((simulation as { overallSuccess?: boolean } | null)?.overallSuccess)} slippageBps={slippageBps} minReceived={minReceived} />
                 <div className="flex flex-wrap gap-3">
-                  {executionMode === "keeperhub" && planStatus === "APPROVED" && simulation && canManage ? (
+                  {planStatus === "APPROVED" && simulation ? (
                     <div className="flex items-center gap-2 rounded-lg border border-violet-500/20 bg-violet-500/5 px-3 py-2">
                       <Badge variant="outline" className="normal-case border-violet-400/50 text-violet-200">
                         KeeperHub
@@ -409,15 +281,7 @@ export default function ExecutionPage() {
                       <span className="text-xs text-zinc-400">Sponsored execution • Private routing • Gas sponsorship</span>
                     </div>
                   ) : null}
-                  {executionMode === "direct" && planStatus === "SIGNED" && walletMatches ? (
-                    <div className="flex items-center gap-2 rounded-lg border border-cyan-500/20 bg-cyan-500/5 px-3 py-2">
-                      <Badge variant="outline" className="normal-case border-cyan-400/50 text-cyan-200">
-                        Direct
-                      </Badge>
-                      <span className="text-xs text-zinc-400">Owner-signed • Direct RPC broadcast</span>
-                    </div>
-                  ) : null}
-                  {planStatus === "PLANNED" && canManage ? (
+                  {planStatus === "PLANNED" ? (
                     <Button
                       variant="secondary"
                       disabled={actionLoading}
@@ -429,7 +293,7 @@ export default function ExecutionPage() {
                           const response = await fetch(`/api/execution-plan/${planId}/approve`, {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ walletAddress: effectiveWalletAddressForApi() }),
+                            body: JSON.stringify({ walletAddress: report?.address ?? address }),
                           });
                           const data = await response.json();
                           if (!response.ok) throw new Error(data.error ?? "Approval failed");
@@ -445,14 +309,14 @@ export default function ExecutionPage() {
                       Approve Plan
                     </Button>
                   ) : null}
-                  {planStatus === "APPROVED" && !signed && canManage ? (
+                  {planStatus === "APPROVED" && !simulation ? (
                     <Button variant="secondary" onClick={async () => {
                       setSimulating(true);
                       try {
                         const response = await fetch(`/api/execution-plan/${planId}/simulate`, {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ walletAddress: effectiveWalletAddressForApi() }),
+                          body: JSON.stringify({ walletAddress: report?.address ?? address }),
                         });
                         const data = await response.json();
                         if (!response.ok) {
@@ -470,40 +334,10 @@ export default function ExecutionPage() {
                       Simulate
                     </Button>
                   ) : null}
-                  {executionMode === "direct" && planStatus === "APPROVED" && simulation && !signed && walletMatches ? (
-                    <Button onClick={async () => {
-                      if (!planId || !wallet.address) return;
-                      setActionLoading(true);
-                      try {
-                        const stepsSummary = plan.steps
-                          .map((s) => `#${s.order} ${s.protocol}/${s.action} ${s.asset ?? s.fromAsset ?? ""}`)
-                          .join("; ");
-                        const message = `I confirm intent to execute TreasuryOS execution plan.\nPlan ID: ${planId}\nWallet: ${wallet.address}\nReport Hash: ${plan.basedOnReportHash}\nSteps: ${stepsSummary}\nTimestamp: ${new Date().toISOString()}\nThis signature does not execute any transaction.`;
-                        const result = await wallet.signMessage(message);
-                        if (!result) throw new Error("Wallet signature rejected");
-                        const signResponse = await fetch(`/api/execution-plan/${planId}/sign`, {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ signerAddress: wallet.address, signature: result.signature, signedMessage: message }),
-                        });
-                        const signData = await signResponse.json();
-                        if (!signResponse.ok) throw new Error(signData.error ?? "Signing failed");
-                        setPlanStatus("SIGNED");
-                        setSigned(true);
-                      } catch (caught) {
-                        setError(caught instanceof Error ? caught.message : "Signing failed");
-                      } finally {
-                        setActionLoading(false);
-                      }
-                    }} disabled={actionLoading}>
-                      {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                      Sign Execution Intent
-                    </Button>
-                  ) : null}
-                  {(executionMode === "direct" ? planStatus === "SIGNED" : planStatus === "APPROVED" && simulation) && canManage ? (
+                  {(planStatus === "APPROVED" && simulation) ? (
                     <Button onClick={executePlan} disabled={actionLoading}>
                       {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-                      Execute
+                      Execute via KeeperHub
                     </Button>
                   ) : null}
                 </div>
@@ -514,28 +348,19 @@ export default function ExecutionPage() {
                     ))}
                   </div>
                 ) : null}
-                  {executionMode === "direct" && !isConnected ? (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-                    <p className="text-sm text-amber-300">Connect the treasury owner&apos;s wallet to enable actions.</p>
-                  </div>
-                  ) : executionMode === "direct" && !walletMatches ? (
-                  <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4">
-                    <p className="text-sm text-red-300">Connected wallet does not match the treasury being analyzed.</p>
-                  </div>
-                ) : null}
               </div>
             ) : plan && plan.steps.length === 0 ? (
               <Card className="rounded-xl bg-zinc-900/70">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Activity className="h-5 w-5 text-violet-300" />
-                    AI Action Planner
+                    Agent Action Planner
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm font-medium text-amber-200">No supported action is ready for this treasury.</p>
                   <p className="mt-1 text-xs text-zinc-400">
-                    The scan did not produce a deterministic Sepolia Uniswap V3 ETH ↔ USDC swap. Review the current holdings or regenerate after the treasury changes.
+                    The agent did not produce a deterministic Sepolia Uniswap V3 ETH → USDC swap. Review the current holdings or regenerate after the treasury changes.
                   </p>
                   <Button onClick={loadPlan} className="mt-3" variant="outline" size="sm">
                     <RefreshCw className="h-4 w-4 mr-2" />
@@ -548,16 +373,16 @@ export default function ExecutionPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Activity className="h-5 w-5 text-violet-300" />
-                    AI Action Planner
+                    Agent Action Planner
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm text-zinc-400">
-                    Build a reviewable, non-custodial plan from the current risk report. Generating a plan does not sign or submit a transaction.
+                    The agent will scan the treasury risk report and build a deterministic execution plan. Generating a plan does not submit any onchain transaction.
                   </p>
                   <Button onClick={loadPlan} className="mt-4" variant="secondary">
                     <Activity className="h-4 w-4 mr-2" />
-                    Generate Plan
+                    Generate Agent Plan
                   </Button>
                 </CardContent>
               </Card>
@@ -569,20 +394,18 @@ export default function ExecutionPage() {
   );
 }
 
-function ExecutionTicket({
+function AgentReasoningCard({
   plan,
   planStatus,
   simulationPassed,
   slippageBps,
   minReceived,
-  executionMode,
 }: {
   plan: ExecutionPlan;
-  planStatus: PlanStatus;
+  planStatus: string;
   simulationPassed: boolean;
   slippageBps: number;
   minReceived: number;
-  executionMode: "direct" | "keeperhub";
 }) {
   const swapStep = plan.steps.find((s) => s.action === "swap");
   const primaryStep = plan.steps[0];
@@ -592,13 +415,13 @@ function ExecutionTicket({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Activity className="h-5 w-5 text-violet-300" />
-          Pre-Trade Ticket
+          Agent Reasoning & Plan
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <p className="text-xs uppercase text-zinc-500">Action</p>
+            <p className="text-xs uppercase text-zinc-500">Decision</p>
             <p className="mt-1 text-lg font-semibold text-zinc-100">
               {primaryStep ? `${actionLabel(primaryStep.action)} ${primaryStep.fromAsset ?? primaryStep.asset ?? ""} → ${primaryStep.toAsset ?? ""}` : "No action"}
             </p>
@@ -642,18 +465,11 @@ function ExecutionTicket({
         <div>
           <p className="mb-3 text-xs font-medium uppercase text-zinc-500">Preconditions</p>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <PreconditionCheck
-              label={executionMode === "keeperhub" ? "KeeperHub treasury verified" : "Verified treasury owner"}
-              passed={true}
-            />
+            <PreconditionCheck label="KeeperHub treasury verified" passed={true} />
             <PreconditionCheck label="Report fresh" passed={planStatus !== "STALE"} />
             <PreconditionCheck label="Plan approved" passed={["APPROVED", "SIGNED"].includes(planStatus)} />
             <PreconditionCheck label="Simulation passed" passed={simulationPassed} />
-            {executionMode === "direct" ? (
-              <PreconditionCheck label="Execution intent signed" passed={planStatus === "SIGNED"} />
-            ) : (
-              <PreconditionCheck label="KeeperHub authorization active" passed={true} />
-            )}
+            <PreconditionCheck label="KeeperHub authorization active" passed={true} />
           </div>
         </div>
 
@@ -675,58 +491,10 @@ function PreconditionCheck({ label, passed }: { label: string; passed: boolean }
       {passed ? (
         <CheckCircle2 className="h-4 w-4 text-emerald-400" />
       ) : (
-        <Lock className="h-4 w-4 text-zinc-600" />
+        <Activity className="h-4 w-4 text-zinc-600" />
       )}
       <span className={passed ? "text-zinc-300" : "text-zinc-500"}>{label}</span>
     </div>
-  );
-}
-
-function LockedPanel({ mode, onConnect, isKeeperHubManaged }: { mode: "analyze" | "manage"; onConnect: () => void; isKeeperHubManaged: boolean }) {
-  const noWalletCopy =
-    mode === "analyze"
-      ? "Connect the wallet that owns this treasury to switch from Analyze mode into Manage mode."
-      : isKeeperHubManaged
-        ? "This treasury is managed by your authenticated KeeperHub organization. Execution is available without a connected wallet."
-        : "No wallet is connected. Connect the treasury owner wallet to unlock execution planning.";
-
-  return (
-    <Card className="rounded-xl border-amber-500/30 bg-amber-500/10">
-      <CardContent className="flex items-start gap-3 p-6">
-        <Lock className="mt-0.5 h-5 w-5 text-amber-300" />
-        <div>
-          <p className="font-medium text-amber-200">Manage mode required</p>
-          <p className="mt-1 text-sm text-zinc-400">
-            {noWalletCopy}
-          </p>
-          {!isKeeperHubManaged ? (
-            <Button className="mt-3" variant="secondary" size="sm" onClick={onConnect}>
-              <Wallet className="h-4 w-4" />
-              Connect Wallet
-            </Button>
-          ) : null}
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function MismatchedWalletPanel({ connectedWallet, analyzedAddress }: { connectedWallet: string | null; analyzedAddress: string }) {
-  return (
-    <Card className="rounded-xl border-red-500/30 bg-red-500/10">
-      <CardContent className="flex items-start gap-3 p-6">
-        <Lock className="mt-0.5 h-5 w-5 text-red-300" />
-        <div>
-          <p className="font-medium text-red-200">Execution unavailable for this treasury</p>
-          <p className="mt-1 text-sm text-zinc-400">
-            Connected wallet {shortenAddress(connectedWallet!)} does not own {shortenAddress(analyzedAddress)}.
-          </p>
-          <p className="mt-2 text-xs text-zinc-500">
-            Execution is not forced — connect the wallet that controls this treasury to proceed.
-          </p>
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 
@@ -895,99 +663,72 @@ function ProofOfExecution({
 }) {
   return (
     <Card className="rounded-xl bg-zinc-900/70">
-      <CardHeader>
-        <CardTitle className="text-base">Proof of Execution</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs uppercase text-zinc-500">Transaction</span>
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-xs text-zinc-300">{shortenHash(txHash)}</span>
-            <Button asChild variant="ghost" size="icon" aria-label="View on Etherscan">
-              <a href={explorer} target="_blank" rel="noreferrer">
-                <ExternalLink className="h-4 w-4" />
-              </a>
-            </Button>
+      <CardContent className="p-6">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-zinc-400">Transaction</span>
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs text-zinc-300">{shortenHash(txHash)}</span>
+              <Button asChild variant="ghost" size="icon" aria-label="View on Etherscan">
+                <a href={explorer} target="_blank" rel="noreferrer">
+                  <ExternalLink className="h-4 w-4" />
+                </a>
+              </Button>
+            </div>
           </div>
+          {executionMode === "keeperhub" && keeperhub ? (
+            <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <Badge variant="outline" className="normal-case border-violet-400/50 text-violet-200">
+                  KeeperHub
+                </Badge>
+                <Badge variant={keeperhub.sponsored ? "low" : "medium"} className="normal-case">
+                  {keeperhub.sponsored ? "Sponsored" : "Self-funded"}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs uppercase text-zinc-500">Execution ID</span>
+                <span className="font-mono text-xs text-zinc-300">{shortenHash(keeperhub.executionId)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs uppercase text-zinc-500">Chain ID</span>
+                <span className="font-mono text-xs text-zinc-300">{keeperhub.chainId}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs uppercase text-zinc-500">Gas Used</span>
+                <span className="font-mono text-xs text-zinc-300">{Number(keeperhub.gasUsed).toLocaleString()}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs uppercase text-zinc-500">Final Status</span>
+                <Badge variant="low" className="normal-case">{keeperhub.finalStatus}</Badge>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs uppercase text-zinc-500">Executed At</span>
+                <span className="font-mono text-xs text-zinc-300">{new Date(keeperhub.executedAt).toLocaleString()}</span>
+              </div>
+            </div>
+          ) : null}
+          {reportHash ? (
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-zinc-400">Report Hash</span>
+              <span className="font-mono text-xs text-zinc-300">{shortenHash(reportHash)}</span>
+            </div>
+          ) : null}
+          {attestationHash ? (
+            <div className="flex items-center justify-between">
+              <span className="text-sm text-zinc-400">Attestation</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs text-zinc-300">{shortenHash(attestationHash)}</span>
+              </div>
+            </div>
+          ) : null}
+          <Button asChild variant="secondary" size="sm">
+            <a href="/proof-trail">View full Proof Trail <ArrowRight className="h-4 w-4" /></a>
+          </Button>
         </div>
-        {executionMode === "keeperhub" && keeperhub ? (
-          <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-3 space-y-2">
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="normal-case border-violet-400/50 text-violet-200">
-                KeeperHub
-              </Badge>
-              <Badge variant={keeperhub.sponsored ? "low" : "medium"} className="normal-case">
-                {keeperhub.sponsored ? "Sponsored" : "Self-funded"}
-              </Badge>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase text-zinc-500">Execution ID</span>
-              <span className="font-mono text-xs text-zinc-300">{shortenHash(keeperhub.executionId)}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase text-zinc-500">Chain ID</span>
-              <span className="font-mono text-xs text-zinc-300">{keeperhub.chainId}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase text-zinc-500">Gas Used</span>
-              <span className="font-mono text-xs text-zinc-300">{Number(keeperhub.gasUsed).toLocaleString()}</span>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase text-zinc-500">Final Status</span>
-              <Badge variant="low" className="normal-case">{keeperhub.finalStatus}</Badge>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs uppercase text-zinc-500">Executed At</span>
-              <span className="font-mono text-xs text-zinc-300">{new Date(keeperhub.executedAt).toLocaleString()}</span>
-            </div>
-          </div>
-        ) : null}
-        {reportHash ? (
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase text-zinc-500">Report Hash</span>
-            <span className="font-mono text-xs text-zinc-300">{shortenHash(reportHash)}</span>
-          </div>
-        ) : null}
-        {attestationHash ? (
-          <div className="flex items-center justify-between">
-            <span className="text-xs uppercase text-zinc-500">Attestation</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-zinc-300">{shortenHash(attestationHash)}</span>
-            </div>
-          </div>
-        ) : null}
-        <Button asChild variant="secondary" size="sm">
-          <a href="/proof-trail">View full Proof Trail <ArrowRight className="h-4 w-4" /></a>
-        </Button>
       </CardContent>
     </Card>
   );
-}
-
-function actionLabel(action: PlanStep["action"]): string {
-  switch (action) {
-    case "swap": return "Swap";
-    case "repay": return "Repay";
-    case "supply": return "Supply";
-    case "withdraw": return "Withdraw";
-    case "collect-fees": return "Collect Fees";
-    case "rebalance": return "Rebalance";
-    default: return action;
-  }
-}
-
-function planActionLabel(plan: ExecutionPlan): string {
-  const primaryStep = plan.steps[0];
-  if (!primaryStep) return "Executed plan";
-
-  const fromAsset = primaryStep.fromAsset ?? primaryStep.asset;
-  return primaryStep.toAsset && fromAsset
-    ? `${actionLabel(primaryStep.action)} ${fromAsset} → ${primaryStep.toAsset}`
-    : `${actionLabel(primaryStep.action)} plan`;
-}
-
-function shortenAddress(address: string) {
-  return `${address.slice(0, 6)}...${address.slice(-4)}`;
 }
 
 function ExecutionHistory({
@@ -1104,7 +845,7 @@ function ExecutionError({ error, onRetry }: { error: string; onRetry: () => void
       <CardContent className="p-6">
         <p className="text-sm text-red-400">{error}</p>
         <p className="mt-2 text-xs text-zinc-500">
-          If funds were moved, check your wallet and the transaction on Etherscan. If not, review the error and retry.
+          If funds were moved, check the transaction on Etherscan. If not, review the error and retry.
         </p>
         <Button onClick={onRetry} className="mt-3" variant="outline" size="sm">
           <RefreshCw className="h-4 w-4 mr-2" />
@@ -1113,4 +854,16 @@ function ExecutionError({ error, onRetry }: { error: string; onRetry: () => void
       </CardContent>
     </Card>
   );
+}
+
+function actionLabel(action: PlanStep["action"]): string {
+  switch (action) {
+    case "swap": return "Swap";
+    case "repay": return "Repay";
+    case "supply": return "Supply";
+    case "withdraw": return "Withdraw";
+    case "collect-fees": return "Collect Fees";
+    case "rebalance": return "Rebalance";
+    default: return action;
+  }
 }

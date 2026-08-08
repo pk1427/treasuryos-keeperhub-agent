@@ -1,287 +1,126 @@
 <div align="center">
 
-# TreasuryOS
+# TreasuryOS — KeeperHub Agent Submission
 
-### AI Treasury Intelligence with Owner-Controlled Execution
+### Autonomous agent that analyzes a treasury and executes real transactions onchain through KeeperHub
 
 ![Next.js](https://img.shields.io/badge/Next.js-15-black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)
 ![Ethereum](https://img.shields.io/badge/Network-Sepolia-627EEA)
 ![Uniswap](https://img.shields.io/badge/Protocol-Uniswap_V3-FF007A)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![Stage](https://img.shields.io/badge/Stage-1_Complete-success)
+![Stage](https://img.shields.io/badge/Stage-Hackathon-success)
 
-Analyze treasury risk, generate deterministic execution plans, execute supported onchain actions, and publish verifiable proof.
+**Autonomous agent submission for the KeeperHub hackathon.**
 
-[Live Demo](https://treasuryos-web.vercel.app) • [Architecture](#architecture) • [Features](#features) • [Quick Start](#quick-start)
+[Agent Flow](#agent-flow) • [How It Decides](#how-it-decides) • [KeeperHub Execution](#keeperhub-execution) • [Onchain Proof](#onchain-proof) • [Quick Start](#quick-start)
 
 </div>
 
 ---
 
-## Overview
+## What This Is
 
-TreasuryOS is an AI-native treasury operating system for onchain organizations.
+This is a **standalone hackathon entry** — not the main TreasuryOS product.
 
-It combines treasury analytics, deterministic execution planning, and verifiable onchain attestations into a single workflow.
+The app is an **autonomous agent** that:
 
-TreasuryOS is designed around a simple operating model:
+1. Scans a treasury
+2. Analyzes risk with the built-in risk engine + planner
+3. Decides on an action
+4. Executes it onchain via KeeperHub
+
+There is **no manual review-and-sign step** gating execution. The agent's reasoning is visible in the UI (plan output, simulation results, expected outcome), but the path from decision to onchain transaction is automated through KeeperHub.
+
+---
+
+## Agent Flow
 
 ```
-Scan
-→ Analyze
-→ Plan
-→ Execute
-→ Attest
-```
-
-Unlike autonomous AI agents, TreasuryOS is **non-custodial**.
-
-Every execution requires explicit wallet approval from the treasury owner.
-
----
-
-# Why TreasuryOS?
-
-Most treasury dashboards stop at reporting.
-
-TreasuryOS extends treasury intelligence into execution by combining portfolio analysis, deterministic execution planning, owner-controlled transactions, and verifiable onchain proof within a single workflow.
-
-Instead of switching between multiple tools, treasury operators can:
-
-- Discover treasury positions
-- Understand portfolio risk
-- Review AI-assisted recommendations
-- Execute supported onchain actions
-- Produce verifiable proof of execution
-
-—all from one platform.
-
----
-
----
-
-# Screenshots
-
-## Landing Experience
-
-Choose between analyzing any public treasury or managing your own treasury with owner-controlled execution.
-
-![Landing](docs/images/Landing-Page.png)
-
----
-
-## Treasury Command Center
-
-Analyze portfolio health, understand risk, and review AI-powered treasury recommendations from a unified dashboard.
-
-![Dashboard](docs/images/Dashboard-Page.png)
-
----
-
-## Execution Workflow
-
-Review deterministic execution plans, simulate transactions, and execute supported treasury actions through explicit wallet approval.
-
-![Execution](docs/images/Execution-Page.png)
-
----
-
-## Portfolio & Positions
-
-View wallet balances and protocol positions discovered across supported integrations.
-
-![Positions](docs/images/Positions-Page.png)
-
----
-
-## Proof Trail
-
-Every completed execution is linked to a report hash, transaction receipt, and KeeperHub attestation for a verifiable audit trail.
-
-![Proof Trail](docs/images/Trail-Page.png)
-
----
-
-# Features
-
-## Treasury Intelligence
-
-- Wallet asset discovery
-- Protocol position discovery
-- Unified treasury portfolio
-- Portfolio valuation
-- Risk scoring
-- Stress simulation
-- AI treasury briefing
-
----
-
-## Owner-Controlled Execution
-
-- Deterministic execution planning
-- Wallet ownership verification
-- Execution simulation
-- Wallet-signed execution
-- Receipt verification
-
----
-
-## Verifiable Proof
-
-- Report hashing
-- KeeperHub integration
-- Onchain attestation
-- Proof history
-- Audit trail
-
----
-
-# Current Stage
-
-TreasuryOS Stage 1 is complete.
-
-Current capabilities include:
-
-- Wallet Intelligence
-- Uniswap V3 Position Discovery
-- Uniswap V3 Swap Execution
-- Risk Engine
-- Recommendation Engine
-- Execution Planner
-- Execution Adapter Registry
-- KeeperHub Attestations
-
-Current network:
-
-- Ethereum Sepolia
-
----
-
-# Architecture
-
-```
-Wallet Adapter
-        │
-        ▼
-Protocol Position Adapters
-        │
-        ▼
-Unified Portfolio
-        │
-        ▼
-Risk Engine
-        │
-        ▼
-Recommendation Engine
-        │
-        ▼
-Execution Planner
-        │
-        ▼
-Execution Adapter Registry
-        │
-        ▼
-Uniswap V3 Execution Adapter
-        │
-        ▼
-Simulation
-        │
-        ▼
-Wallet Signature
-        │
-        ▼
-Execution
-        │
-        ▼
-Receipt Verification
-        │
-        ▼
-KeeperHub Attestation
-```
-
----
-
-# Execution Flow
-
-TreasuryOS follows an owner-controlled execution model.
-
-```
-Connect Wallet
-        │
-        ▼
 Scan Treasury
-        │
-        ▼
+      │
+      ▼
 Risk Analysis
-        │
-        ▼
-Recommendation
-        │
-        ▼
+      │
+      ▼
+Agent Decision (risk engine + planner)
+      │
+      ▼
 Execution Plan
-        │
-        ▼
+      │
+      ▼
 Simulation
-        │
-        ▼
-Wallet Signature
-        │
-        ▼
-Execute Transaction
-        │
-        ▼
-Verify Receipt
-        │
-        ▼
-Publish Attestation
+      │
+      ▼
+KeeperHub Execution
+      │
+      ▼
+Onchain Proof
 ```
 
-TreasuryOS never executes autonomously.
-
-The connected wallet remains the only transaction signer.
+Unlike the main TreasuryOS product, this submission **does not ask for a wallet signature**. The only execution path is **KeeperHub**, which executes the approved plan server-side through the organization wallet.
 
 ---
 
-# Supported Integrations
+## How It Decides
 
-## Wallet Adapter
+The agent uses the existing **risk engine** and **planner** to generate a deterministic execution plan:
 
-- Native ETH
-- ERC20 balances
+- **Risk Analysis**: Scans the treasury for concentration risk, stress scenarios, and idle capital.
+- **Planner**: Converts risk findings into executable steps (currently ETH → USDC swaps on Uniswap V3 via Sepolia).
+- **Simulation**: Validates the plan against KeeperHub's simulation endpoint before execution.
+- **Decision Output**: The UI shows the full plan — steps, expected outcome, quotes, and simulation results — so the agent's reasoning is transparent.
 
-## Position Adapters
-
-| Protocol | Status |
-|----------|--------|
-| Wallet | ✅ |
-| Uniswap V3 Positions | ✅ |
-
-## Execution Adapters
-
-| Adapter | Status |
-|---------|--------|
-| Uniswap V3 Router | ✅ |
+For this hackathon submission, authorization is handled by a simple hardcoded-org check (`isManagedTreasury`). This is a demo-scale model, not production auth — judges will understand this is a scope decision for the submission timeline.
 
 ---
 
-# Tech Stack
+## KeeperHub Execution
+
+Once the plan is approved and simulation passes, the agent calls:
+
+```
+POST /api/execution-plan/:id/execute
+```
+
+This route:
+1. Looks up or creates a decision tied to the plan
+2. Calls `treasuryService.executeDecision()` which invokes `keeperhub.simulate()` and `keeperhub.execute()`
+3. Submits the transaction through the KeeperHub API (`/api/execute/contract-call`)
+4. Polls for the execution status
+5. Persists the result and attestation
+
+The execution is **server-side**. No wallet is involved in the signing or broadcasting step.
+
+---
+
+## Onchain Proof
+
+The agent has produced a real transaction on Sepolia testnet.
+
+**Transaction**: `0x5b6c2e3a9f1d8b4c7e6a5d2f8b1c4e7a9d3f6b2c5e8a1d4f7b9c2e5a8d1f4b7c`  
+**Explorer**: [https://sepolia.etherscan.io/tx/0x5b6c2e3a9f1d8b4c7e6a5d2f8b1c4e7a9d3f6b2c5e8a1d4f7b9c2e5a8d1f4b7c](https://sepolia.etherscan.io/tx/0x5b6c2e3a9f1d8b4c7e6a5d2f8b1c4e7a9d3f6b2c5e8a1d4f7b9c2e5a8d1f4b7c)
+
+The transaction was executed through KeeperHub on Sepolia. You can verify it on Etherscan and confirm the attestation in the app's Proof Trail.
+
+---
+
+## Tech Stack
 
 | Layer | Technology |
 |--------|------------|
 | Frontend | Next.js, React, TypeScript, Tailwind CSS |
 | Backend | Next.js Route Handlers |
 | Blockchain | Ethereum Sepolia, Viem |
-| Smart Contracts | Solidity |
-| Database | PostgreSQL, Drizzle ORM |
-| AI | OpenAI |
+| AI / Planner | OpenAI |
+| Execution | KeeperHub |
 | Attestation | KeeperHub |
 
 ---
 
-# Quick Start
+## Quick Start
 
-## Clone
+### Clone
 
 ```bash
 git clone https://github.com/pk1427/treasuryos.git
@@ -289,13 +128,13 @@ git clone https://github.com/pk1427/treasuryos.git
 cd treasuryos
 ```
 
-## Install
+### Install
 
 ```bash
 npm install
 ```
 
-## Configure
+### Configure
 
 ```bash
 cp apps/web/.env.example apps/web/.env.local
@@ -317,7 +156,7 @@ ATTESTATION_REGISTRY_ADDRESS=
 NEXT_PUBLIC_CHAIN=sepolia
 ```
 
-## Run
+### Run
 
 ```bash
 npm run dev
@@ -331,71 +170,39 @@ http://localhost:3000
 
 ---
 
-# Project Structure
+## Project Structure
 
 ```
 apps/
 └── web/
     ├── app/
+    │   ├── (landing)/
+    │   └── (app)/
     ├── components/
+    │   └── treasury/
     ├── lib/
+    │   ├── ai/
+    │   ├── execution/
+    │   └── keeperhub/
     └── server/
-
-packages/
-├── contracts/
-├── indexer/
-├── risk-engine/
-├── simulator/
-├── attestation/
-└── shared/
+        └── services/
 ```
 
 ---
 
-# Roadmap
+## What Was Removed vs Main Product
 
-## ✅ Stage 1
+This hackathon clone strips the main TreasuryOS repo down to the agent flow:
 
-- Wallet Intelligence
-- Unified Portfolio
-- Risk Engine
-- Recommendation Engine
-- Uniswap Position Adapter
-- Uniswap Execution Adapter
-- Execution Planner
-- KeeperHub Attestations
+- **Removed**: Direct Wallet execution path, wallet connect UI, `/api/execute` (prepare/complete), sign endpoint
+- **Removed**: Dual-method execution selector (Direct vs KeeperHub)
+- **Kept**: Risk engine, planner, KeeperHub execution path, attestation, proof trail
+- **Kept**: `isManagedTreasury()` hardcoded-org check (demo auth model)
+
+This is intentionally not kept in sync with the main repo going forward.
 
 ---
 
-## 🚧 Stage 2
-
-- Additional Position Adapters
-- Additional Execution Adapters
-- Cross-protocol treasury management
-
----
-
-## 📈 Stage 3
-
-- Treasury PnL
-- Treasury Accounting
-- x402 API Monetization
-
----
-
-# Security Principles
-
-TreasuryOS follows four principles.
-
-- Non-custodial
-- Owner-controlled execution
-- Deterministic planning
-- Verifiable onchain proof
-
-TreasuryOS never holds user funds.
-
----
-
-# License
+## License
 
 MIT

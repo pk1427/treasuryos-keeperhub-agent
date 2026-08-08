@@ -1,6 +1,5 @@
-import { Navbar } from "@/components/treasury/navbar";
 import { TreasurySessionProvider } from "@/components/treasury/session-context";
-import { WalletProvider } from "@/components/wallet/context";
+import { Navbar } from "@/components/treasury/navbar";
 
 export default function AppLayout({
   children,
@@ -8,11 +7,9 @@ export default function AppLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <WalletProvider>
-      <TreasurySessionProvider>
-        <Navbar />
-        <main className="min-h-screen">{children}</main>
-      </TreasurySessionProvider>
-    </WalletProvider>
+    <TreasurySessionProvider>
+      <Navbar />
+      <main className="min-h-screen">{children}</main>
+    </TreasurySessionProvider>
   );
 }

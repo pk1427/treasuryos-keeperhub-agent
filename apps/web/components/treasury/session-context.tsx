@@ -4,7 +4,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -14,7 +13,6 @@ import type {
   RiskReport,
   RiskReportV2,
 } from "@treasuryos/shared";
-import { useWallet } from "@/components/wallet/context";
 
 type ReportResponse = {
   report: RiskReport;
@@ -30,8 +28,6 @@ type TreasurySessionState = {
   setMode: (mode: TreasuryMode) => void;
   analyzedAddress: string;
   setAnalyzedAddress: (address: string) => void;
-  connectedWallet: string | null;
-  isOwnerVerified: boolean;
   isKeeperHubManaged: boolean;
   reportResponse: ReportResponse | null;
   setReportResponse: (response: ReportResponse | null) => void;
@@ -93,7 +89,6 @@ type StoredSession = {
 };
 
 export function TreasurySessionProvider({ children }: { children: ReactNode }) {
-  const wallet = useWallet();
   const [mode, setMode] = useState<TreasuryMode>("analyze");
   const [analyzedAddress, setAnalyzedAddress] = useState("");
   const [reportResponse, setReportResponse] = useState<ReportResponse | null>(null);
@@ -134,33 +129,6 @@ export function TreasurySessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const walletAddress = wallet.address;
-
-    if (!walletAddress || mode !== "analyze") return;
-
-    if (!scanned) {
-      window.queueMicrotask(() => {
-        setMode("manage");
-        setAnalyzedAddress(walletAddress);
-      });
-      return;
-    }
-
-    if (isKeeperHubManaged || walletAddress.toLowerCase() === scanned.toLowerCase()) {
-      window.queueMicrotask(() => {
-        setMode("manage");
-      });
-    }
-  }, [wallet.address, mode, scanned, isKeeperHubManaged]);
-
-  useEffect(() => {
-    if (mode !== "analyze" || !isKeeperHubManaged) return;
-    window.queueMicrotask(() => {
-      setMode("manage");
-    });
-  }, [mode, isKeeperHubManaged]);
-
-  useEffect(() => {
     const stored: StoredSession = {
       mode,
       analyzedAddress,
@@ -185,17 +153,6 @@ export function TreasurySessionProvider({ children }: { children: ReactNode }) {
     simulateState,
   ]);
 
-  const isOwnerVerified = useMemo(() => {
-    return (
-      isKeeperHubManaged ||
-      Boolean(
-        wallet.address &&
-          scanned &&
-          wallet.address.toLowerCase() === scanned.toLowerCase()
-      )
-    );
-  }, [scanned, wallet.address, isKeeperHubManaged]);
-
   return (
     <TreasurySessionContext.Provider
       value={{
@@ -203,8 +160,6 @@ export function TreasurySessionProvider({ children }: { children: ReactNode }) {
         setMode,
         analyzedAddress,
         setAnalyzedAddress,
-        connectedWallet: wallet.address,
-        isOwnerVerified,
         isKeeperHubManaged,
         reportResponse,
         setReportResponse,
