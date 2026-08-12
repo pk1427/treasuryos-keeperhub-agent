@@ -45,6 +45,8 @@ type AttestationsResponse = {
   };
 };
 
+import { PageTransition } from "@/components/treasury/page-transition";
+
 export default function ProofAttestationPage() {
   const [attestations, setAttestations] = useState<IndexedAttestation[]>([]);
   const [expandedTx, setExpandedTx] = useState<string | null>(null);
@@ -115,29 +117,15 @@ export default function ProofAttestationPage() {
 
   return (
     <div className="min-h-screen bg-zinc-950">
-      <div className="border-b border-white/10 bg-zinc-950/90">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <PageTransition>
+          <h1 className="mb-6 text-xl font-semibold tracking-tight text-slate-950">Proofs</h1>
+          <div className="mb-7 flex flex-col gap-4 rounded-2xl border border-violet-200 bg-violet-50/70 p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300">
-              TreasuryOS — Proof & Attestation
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold text-white">
-              Attestation History
-            </h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              Onchain attestation records linked to treasury reports and executions.
-            </p>
+            <p className="text-base font-semibold text-slate-900">Proof records</p>
+            <p className="mt-1 text-sm text-slate-500">Review completed execution attestations.</p>
           </div>
-        </div>
-      </div>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4">
-          <div>
-            <p className="text-sm font-medium text-cyan-100">Verify an execution end to end.</p>
-            <p className="mt-1 text-xs text-zinc-400">Trace the report, simulation, transaction, and onchain attestation in one place.</p>
-          </div>
-          <Button asChild variant="secondary" size="sm">
+          <Button asChild variant="outline" size="sm" className="border-violet-200 bg-white text-violet-700 hover:bg-violet-100">
             <a href="/proof-trail">Open Proof Trail</a>
           </Button>
         </div>
@@ -170,8 +158,7 @@ export default function ProofAttestationPage() {
           </div>
         )}
 
-        <>
-            {error ? (
+        {error ? (
               <div className="rounded-lg border border-red-900 bg-red-950/30 p-4 text-sm text-red-200">
                 {error}
               </div>
@@ -200,7 +187,7 @@ export default function ProofAttestationPage() {
               </Card>
             ) : (
               <div className="space-y-6">
-                <div className="overflow-hidden rounded-xl border border-white/10 bg-zinc-900/60 backdrop-blur-xl">
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
                   <div className="border-b border-white/10 px-4 py-3">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
@@ -217,7 +204,7 @@ export default function ProofAttestationPage() {
                       return (
                         <Fragment key={entry.txHash}>
                           <div
-                            className="cursor-pointer bg-zinc-950 transition hover:bg-zinc-900/60"
+                            className="cursor-pointer bg-white transition hover:bg-slate-50"
                             onClick={() =>
                               setExpandedTx(expanded ? null : entry.txHash)
                             }
@@ -228,7 +215,7 @@ export default function ProofAttestationPage() {
                                   <Badge variant="low" className="normal-case">
                                     Attested
                                   </Badge>
-                                  <span className="text-sm font-medium text-zinc-200">
+                                  <span className="text-sm font-semibold text-slate-800">
                                     {entry.status === "Attested Onchain" ? "On-chain Attest" : entry.status}
                                   </span>
                                 </div>
@@ -250,6 +237,7 @@ export default function ProofAttestationPage() {
                                   asChild
                                   variant="ghost"
                                   size="sm"
+                                  className="text-slate-600 hover:bg-violet-50 hover:text-violet-700"
                                   onClick={(e) => e.stopPropagation()}
                                 >
                                   <a
@@ -387,7 +375,7 @@ export default function ProofAttestationPage() {
                 )}
               </div>
             )}
-        </>
+        </PageTransition>
       </main>
     </div>
   );

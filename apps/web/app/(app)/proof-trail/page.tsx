@@ -3,11 +3,10 @@
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Clock3, ExternalLink, FileCheck2, Loader2, RadioTower, Send, ShieldCheck } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { shortenHash } from "@/lib/utils";
 import { useTreasurySession } from "@/components/treasury/session-context";
+import { PageTransition } from "@/components/treasury/page-transition";
 
 type ProofRecord = {
   id: string;
@@ -70,20 +69,16 @@ function ProofTrailContent() {
   if (loading) return <LoadingState />;
 
   return (
-    <div className="min-h-screen bg-zinc-950">
-      <header className="border-b border-white/10 bg-zinc-950/90">
-        <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-          <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300">TreasuryOS — Proof Trail</p>
-          <h1 className="mt-1 text-2xl font-semibold text-white">Immutable Execution Proofs</h1>
-          <p className="mt-1 text-sm text-zinc-400">Each record is linked to the report, simulation, execution, attestation, and proof created at completion time.</p>
-        </div>
-      </header>
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        {error ? <ErrorState error={error} /> : null}
-        {!selected && !error ? <EmptyState message="No completed proof records exist for this treasury." /> : null}
-        {selected ? <ProofDetails proof={selected} proofs={proofs} /> : null}
-      </main>
-    </div>
+    <PageTransition>
+      <div className="min-h-screen bg-zinc-950">
+        <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-950">Activity</h1>
+          {error ? <ErrorState error={error} /> : null}
+          {!selected && !error ? <EmptyState message="No completed proof records exist for this treasury." /> : null}
+          {selected ? <ProofDetails proof={selected} proofs={proofs} /> : null}
+        </main>
+      </div>
+    </PageTransition>
   );
 }
 
@@ -100,48 +95,45 @@ function ProofDetails({ proof, proofs }: { proof: ProofRecord; proofs: ProofReco
 
   return (
     <div className="space-y-6">
-      <Card className="rounded-xl border-emerald-400/20 bg-emerald-400/5">
-        <CardContent className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
+      <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-emerald-300" /><p className="font-medium text-emerald-100">Completed proof record</p></div>
-            <p className="mt-1 text-sm text-zinc-400">Created {new Date(proof.createdAt).toLocaleString()} · {keeperHub ? "KeeperHub execution" : "Direct execution"}</p>
+            <div className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-emerald-600" /><p className="font-semibold text-emerald-950">Confirmed onchain</p></div>
+            <p className="mt-1 text-sm text-slate-500">Created {new Date(proof.createdAt).toLocaleString()} · {keeperHub ? "KeeperHub execution" : "Direct execution"}</p>
           </div>
-          <Badge variant="low" className="w-fit normal-case">{proof.status}</Badge>
-        </CardContent>
-      </Card>
-
-      <section className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
-        {stages.map((stage) => <StageCard key={stage.label} {...stage} />)}
+          <span className="w-fit rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs font-semibold capitalize text-emerald-700">{proof.status}</span>
+        </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <ProofField icon={FileCheck2} label="Report Hash" value={proof.reportHash} />
-          <ProofField icon={Send} label="Execution Transaction" value={proof.txHash} explorer />
-          <ProofField icon={RadioTower} label="Attestation Transaction" value={proof.attestationTxHash} explorer />
-          <ProofField icon={ShieldCheck} label="Execution Proof" value={proof.executionProofHash} />
-          <ProofField icon={Clock3} label="Execution ID" value={proof.executionId ?? proof.id} />
-          <ProofField icon={Clock3} label="Gas Used" value={proof.gasUsed ? Number(proof.gasUsed).toLocaleString() : "Unavailable"} />
-          <ProofField icon={ShieldCheck} label="Simulation" value={proof.simulationResult ? "Completed and preserved" : "Unavailable"} />
-          <ProofField icon={ShieldCheck} label="KeeperHub Audit" value={keeperHub ? proof.keeperhubAudit ? "Completed and preserved" : "Unavailable" : "Not applicable"} />
-        </div>
+      <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Proof timeline</p>
+        <ol className="mt-4 grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+          {stages.map((stage, index) => <li key={stage.label}><div className="flex items-center gap-2"><span className={`flex h-5 w-5 items-center justify-center rounded-full text-xs ${stage.done ? "bg-emerald-500 text-white" : "bg-slate-200 text-slate-500"}`}>{stage.done ? "✓" : index + 1}</span><p className="truncate text-sm font-semibold text-slate-800">{stage.label}</p></div><p className="mt-2 text-xs leading-5 text-slate-500">{stage.detail}</p></li>)}
+        </ol>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5"><p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Record details</p><dl className="mt-3 divide-y divide-slate-100">
+          <ProofRow icon={FileCheck2} label="Report hash" value={proof.reportHash} />
+          <ProofRow icon={Send} label="Execution transaction" value={proof.txHash} explorer />
+          <ProofRow icon={RadioTower} label="Attestation transaction" value={proof.attestationTxHash} explorer />
+          <ProofRow icon={ShieldCheck} label="Execution proof" value={proof.executionProofHash} />
+          <ProofRow icon={Clock3} label="Execution ID" value={proof.executionId ?? proof.id} />
+          <ProofRow icon={Clock3} label="Gas used" value={proof.gasUsed ? Number(proof.gasUsed).toLocaleString() : "Unavailable"} />
+        </dl></section>
         <RecentProofs proofs={proofs} selectedId={proof.id} />
       </div>
     </div>
   );
 }
 
-function StageCard({ label, detail, done }: { label: string; detail: string; done: boolean }) {
-  return <Card className={`rounded-xl ${done ? "border-emerald-400/20 bg-emerald-400/5" : "border-white/10 bg-zinc-900/70"}`}><CardContent className="p-4"><div className="flex items-center gap-2"><CheckCircle2 className={`h-4 w-4 ${done ? "text-emerald-300" : "text-zinc-600"}`} /><p className="text-sm font-medium text-zinc-200">{label}</p></div><p className="mt-2 text-xs leading-5 text-zinc-500">{detail}</p></CardContent></Card>;
-}
-
-function ProofField({ icon: Icon, label, value, explorer = false }: { icon: typeof FileCheck2; label: string; value: string | null; explorer?: boolean }) {
+function ProofRow({ icon: Icon, label, value, explorer = false }: { icon: typeof FileCheck2; label: string; value: string | null; explorer?: boolean }) {
   const link = explorer && value ? `https://sepolia.etherscan.io/tx/${value}` : null;
-  return <Card className="rounded-xl bg-zinc-900/70"><CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm"><Icon className="h-4 w-4 text-cyan-300" />{label}</CardTitle></CardHeader><CardContent className="flex items-center gap-2"><p className="min-w-0 flex-1 break-all font-mono text-xs text-zinc-300">{value?.startsWith("0x") ? shortenHash(value) : value ?? "Unavailable"}</p>{link ? <Button asChild variant="ghost" size="icon" aria-label={`Open ${label} on Etherscan`}><a href={link} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /></a></Button> : null}</CardContent></Card>;
+  return <div className="flex items-center gap-3 py-3"><Icon className="h-4 w-4 shrink-0 text-violet-600" /><dt className="w-40 shrink-0 text-sm text-slate-500">{label}</dt><dd className="min-w-0 flex flex-1 items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-700">{value?.startsWith("0x") ? shortenHash(value) : value ?? "Unavailable"}</span>{link ? <a className="text-violet-600 hover:text-violet-800" href={link} target="_blank" rel="noreferrer" aria-label={`Open ${label} on Etherscan`}><ExternalLink className="h-4 w-4" /></a> : null}</dd></div>;
 }
 
 function RecentProofs({ proofs, selectedId }: { proofs: ProofRecord[]; selectedId: string }) {
-  return <Card className="h-fit rounded-xl bg-zinc-900/70"><CardHeader><CardTitle className="text-base">Recent Proofs</CardTitle></CardHeader><CardContent className="space-y-2">{proofs.length === 0 ? <p className="text-sm text-zinc-500">No additional proofs.</p> : proofs.map((proof) => <Button key={proof.id} asChild variant={proof.id === selectedId ? "secondary" : "ghost"} className="h-auto w-full justify-start px-3 py-2 text-left"><a href={`/proof-trail?execution=${proof.id}`}><span className="block font-mono text-xs">{shortenHash(proof.txHash)}</span><span className="mt-1 block text-xs text-zinc-500">{new Date(proof.createdAt).toLocaleString()}</span></a></Button>)}</CardContent></Card>;
+  return <section className="h-fit rounded-2xl border border-slate-200 bg-white p-5"><p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Recent proofs</p><div className="mt-3 divide-y divide-slate-100">{proofs.length === 0 ? <p className="py-3 text-sm text-slate-500">No additional proofs.</p> : proofs.map((proof) => <a key={proof.id} href={`/proof-trail?execution=${proof.id}`} className={`block rounded-lg px-3 py-3 transition ${proof.id === selectedId ? "bg-violet-50" : "hover:bg-slate-50"}`}><span className="block font-mono text-xs font-semibold text-slate-800">{shortenHash(proof.txHash)}</span><span className="mt-1 block text-xs text-slate-500">{new Date(proof.createdAt).toLocaleString()}</span></a>)}</div></section>;
 }
 
 function LoadingState() { return <div className="flex min-h-screen items-center justify-center bg-zinc-950"><Loader2 className="h-7 w-7 animate-spin text-zinc-500" /></div>; }

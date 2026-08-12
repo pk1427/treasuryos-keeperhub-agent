@@ -1,8 +1,26 @@
 @import "tailwindcss";
 
 :root {
-  --background: #09090b;
-  --foreground: #fafafa;
+  --bg-canvas: #0A0C0E;
+  --bg-surface: #131619;
+  --bg-surface-hover: #181C20;
+  --border-hairline: #24282D;
+  --text-primary: #F2F3F4;
+  --text-secondary: #8B929B;
+  --text-tertiary: #5B6169;
+  --accent-blue: #3B82F6;
+  --accent-blue-hover: #2E6FDB;
+  --grade-c-bg: #3A2E12;
+  --grade-c-text: #E8B84B;
+  --network-pill-bg: #1B1F23;
+  --network-pill-text: #9AA1A9;
+  --execution-accent: #8B5CF6;
+  --execution-accent-bg: rgba(139, 92, 246, 0.08);
+  --radius-card: 14px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
 }
 
 @theme inline {
@@ -18,6 +36,28 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+/* Portfolio surfaces use the same calm, light system as the public landing page. */
+.app-shell [class*="bg-zinc-950"] { background-color: #fbfbfd !important; }
+.app-shell [class*="bg-zinc-900"] { background-color: #ffffff !important; }
+.app-shell .bg-zinc-800 { background-color: #f8fafc !important; }
+.app-shell [class*="border-white"] { border-color: #e2e8f0 !important; }
+.app-shell [class*="text-zinc-100"], .app-shell [class*="text-white"] { color: #0f172a !important; }
+.app-shell [class*="text-zinc-200"] { color: #1e293b !important; }
+.app-shell [class*="text-zinc-400"] { color: #64748b !important; }
+.app-shell [class*="text-zinc-500"] { color: #94a3b8 !important; }
+.app-shell [class*="text-zinc-300"] { color: #475569 !important; }
+.app-shell .divide-zinc-800 > :not([hidden]) ~ :not([hidden]), .app-shell .border-zinc-800 { border-color: #e2e8f0 !important; }
+.app-shell [class*="bg-cyan-400/"], .app-shell [class*="bg-violet-400/"] { background-color: #f5f3ff !important; }
+.app-shell [class*="text-cyan-"], .app-shell [class*="text-violet-"] { color: #6d28d9 !important; }
+/* Preserve contrast for semantic controls after the light-surface remapping above. */
+.app-shell .bg-violet-600,
+.app-shell .bg-violet-600 *,
+.app-shell .bg-gradient-to-r.from-cyan-500,
+.app-shell .bg-gradient-to-r.from-cyan-500 * { color: #ffffff !important; }
+.app-shell .border-red-400\/25.bg-red-400\/10 { background-color: #fef2f2 !important; border-color: #fecaca !important; color: #b91c1c !important; }
+.app-shell .border-amber-400\/25.bg-amber-400\/10 { background-color: #fffbeb !important; border-color: #fde68a !important; color: #b45309 !important; }
+.app-shell .border-emerald-400\/25.bg-emerald-400\/10 { background-color: #ecfdf5 !important; border-color: #a7f3d0 !important; color: #047857 !important; }
+
 @keyframes slide-up {
   from {
     opacity: 0;
@@ -31,6 +71,21 @@ body {
 
 .animate-slide-up {
   animation: slide-up 520ms ease-out both;
+}
+
+.card-enter {
+  animation: card-enter 280ms ease-out both;
+}
+
+@keyframes card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Recharts tooltip */

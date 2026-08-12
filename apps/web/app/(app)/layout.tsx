@@ -1,5 +1,5 @@
-import { TreasurySessionProvider } from "@/components/treasury/session-context";
-import { Navbar } from "@/components/treasury/navbar";
+import { AppTopBar } from "@/components/treasury/app-top-bar";
+import { DashboardRedirect } from "@/components/treasury/dashboard-redirect";
 
 export default function AppLayout({
   children,
@@ -7,9 +7,10 @@ export default function AppLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <TreasurySessionProvider>
-      <Navbar />
+    <div className="app-shell min-h-screen bg-[#fbfbfd] text-slate-900">
+      <AppTopBar />
+      <DashboardRedirect />
       <main className="min-h-screen">{children}</main>
-    </TreasurySessionProvider>
+    </div>
   );
 }

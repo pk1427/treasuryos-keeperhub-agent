@@ -31,6 +31,44 @@ export async function POST(
       );
     }
 
+    if (walletAddress.toLowerCase() !== plan.walletAddress.toLowerCase()) {
+      return NextResponse.json(
+        { error: "Wallet mismatch. This plan can only be executed for its managed treasury." },
+        { status: 403 }
+      );
+    }
+
+    if (plan.status !== "APPROVED") {
+      return NextResponse.json(
+        { error: "Plan must be approved before submission." },
+        { status: 409 }
+      );
+    }
+
+    if (!plan.simulationResult) {
+      return NextResponse.json(
+        { error: "A successful simulation is required before submission." },
+        { status: 409 }
+      );
+    }
+
+    try {
+      const simulation = typeof plan.simulationResult === "string"
+        ? JSON.parse(plan.simulationResult)
+        : plan.simulationResult;
+      if (simulation.overallSuccess !== true) {
+        return NextResponse.json(
+          { error: "Simulation did not pass. Generate a new plan before submission." },
+          { status: 409 }
+        );
+      }
+    } catch {
+      return NextResponse.json(
+        { error: "Simulation result is invalid. Generate a new plan before submission." },
+        { status: 409 }
+      );
+    }
+
     const treasury = await treasuryService.connectTreasury(plan.walletAddress);
     const treasuryId = "id" in treasury ? treasury.id : treasury.walletAddress;
     const decisions = await decisionRepo.getByTreasury(treasuryId);

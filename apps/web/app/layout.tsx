@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { TreasurySessionProvider } from "@/components/treasury/session-context";
 
 export const metadata: Metadata = {
   title: "TreasuryOS - DeFi Treasury Risk Intelligence",
@@ -15,7 +16,9 @@ export default function RootLayout({
   return (
     <html lang="en" className="h-full dark antialiased">
       <body className="min-h-full bg-zinc-950 text-zinc-100">
-        {children}
+        <TreasurySessionProvider>
+          {children}
+        </TreasurySessionProvider>
       </body>
     </html>
   );

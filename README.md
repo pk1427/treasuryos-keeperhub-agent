@@ -1,159 +1,122 @@
-<div align="center">
+# TreasuryOS
 
-# TreasuryOS — KeeperHub Agent Submission
+**Treasury intelligence and KeeperHub-managed execution on Sepolia.**
 
-### Autonomous agent that analyzes a treasury and executes real transactions onchain through KeeperHub
+TreasuryOS gives operators a concise view of an onchain treasury: balances, allocations, risk signals, stress scenarios, and the proof record behind a completed managed execution. Public addresses are analysis-only. The managed execution flow uses KeeperHub; a visitor never connects or signs with a personal wallet.
 
-![Next.js](https://img.shields.io/badge/Next.js-15-black)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)
-![Ethereum](https://img.shields.io/badge/Network-Sepolia-627EEA)
-![Uniswap](https://img.shields.io/badge/Protocol-Uniswap_V3-FF007A)
-![License](https://img.shields.io/badge/License-MIT-green)
-![Stage](https://img.shields.io/badge/Stage-Hackathon-success)
+> Built for the KeeperHub hackathon. Current execution scope: Sepolia, Uniswap V3, ETH ↔ USDC.
 
-**Autonomous agent submission for the KeeperHub hackathon.**
+## Screenshots
 
-[Agent Flow](#agent-flow) • [How It Decides](#how-it-decides) • [KeeperHub Execution](#keeperhub-execution) • [Onchain Proof](#onchain-proof) • [Quick Start](#quick-start)
+> Add product screenshots here before submission.
 
-</div>
+| Portfolio overview | Managed execution | Proof trail |
+| --- | --- | --- |
+| `docs/screenshots/portfolio.png` | `docs/screenshots/execution.png` | `docs/screenshots/proofs.png` |
 
----
+## What it does
 
-## What This Is
+- Scan an Ethereum treasury address and generate a current risk report.
+- Review balances, allocations, concentration, liquidity, counterparty, and stress risk.
+- Generate a constrained execution plan from the latest report.
+- Approve and simulate the plan before it can be sent to KeeperHub.
+- Submit the approved, simulated plan through the managed execution account.
+- Preserve the report, simulation, execution, KeeperHub audit data, and attestation in a proof trail.
 
-This is a **standalone hackathon entry** — not the main TreasuryOS product.
+## Execution flow
 
-The app is an **autonomous agent** that:
-
-1. Scans a treasury
-2. Analyzes risk with the built-in risk engine + planner
-3. Decides on an action
-4. Executes it onchain via KeeperHub
-
-There is **no manual review-and-sign step** gating execution. The agent's reasoning is visible in the UI (plan output, simulation results, expected outcome), but the path from decision to onchain transaction is automated through KeeperHub.
-
----
-
-## Agent Flow
-
-```
-Scan Treasury
-      │
-      ▼
-Risk Analysis
-      │
-      ▼
-Agent Decision (risk engine + planner)
-      │
-      ▼
-Execution Plan
-      │
-      ▼
-Simulation
-      │
-      ▼
-KeeperHub Execution
-      │
-      ▼
-Onchain Proof
+```text
+Scan treasury
+    ↓
+Assess risk
+    ↓
+Generate plan
+    ↓
+Approve plan
+    ↓
+Simulate with KeeperHub
+    ↓
+Submit managed execution
+    ↓
+Record proof and attestation
 ```
 
-Unlike the main TreasuryOS product, this submission **does not ask for a wallet signature**. The only execution path is **KeeperHub**, which executes the approved plan server-side through the organization wallet.
+The API enforces the important lifecycle checks before execution: the plan must exist, belong to the requested treasury, be approved, and have a successful simulation result. A failed or missing simulation cannot be submitted.
 
----
+## KeeperHub integration
 
-## How It Decides
+KeeperHub is the execution layer for the managed flow.
 
-The agent uses the existing **risk engine** and **planner** to generate a deterministic execution plan:
+1. TreasuryOS generates a deterministic execution plan from the risk report.
+2. The plan is simulated through the KeeperHub-compatible execution flow.
+3. An approved plan with a successful simulation is submitted server-side through KeeperHub.
+4. TreasuryOS polls execution status, stores the transaction outcome, and creates the linked proof/attestation records.
 
-- **Risk Analysis**: Scans the treasury for concentration risk, stress scenarios, and idle capital.
-- **Planner**: Converts risk findings into executable steps (currently ETH → USDC swaps on Uniswap V3 via Sepolia).
-- **Simulation**: Validates the plan against KeeperHub's simulation endpoint before execution.
-- **Decision Output**: The UI shows the full plan — steps, expected outcome, quotes, and simulation results — so the agent's reasoning is transparent.
+The current prototype supports a deliberately narrow execution scope:
 
-For this hackathon submission, authorization is handled by a simple hardcoded-org check (`isManagedTreasury`). This is a demo-scale model, not production auth — judges will understand this is a scope decision for the submission timeline.
+| Area | Current scope |
+| --- | --- |
+| Network | Ethereum Sepolia |
+| Protocol | Uniswap V3 |
+| Pairs | ETH ↔ USDC |
+| Execution | KeeperHub-managed account |
+| Public wallet behavior | Read-only analysis |
 
----
+## Product routes
 
-## KeeperHub Execution
+| Route | Purpose |
+| --- | --- |
+| `/` | Scan a treasury address and start a session. |
+| `/overview` | Portfolio summary, risk drivers, and stress simulation. |
+| `/positions` | Detected wallet and supported protocol positions. |
+| `/execution` | Generate, approve, simulate, and submit a managed plan. |
+| `/proof-trail` | Inspect completed execution records and linked proof data. |
+| `/proof-attestation` | Browse onchain attestation records. |
+| `/how-it-works` | Scope, workflow, and verification model. |
 
-Once the plan is approved and simulation passes, the agent calls:
+## Local setup
 
-```
-POST /api/execution-plan/:id/execute
-```
+### Requirements
 
-This route:
-1. Looks up or creates a decision tied to the plan
-2. Calls `treasuryService.executeDecision()` which invokes `keeperhub.simulate()` and `keeperhub.execute()`
-3. Submits the transaction through the KeeperHub API (`/api/execute/contract-call`)
-4. Polls for the execution status
-5. Persists the result and attestation
-
-The execution is **server-side**. No wallet is involved in the signing or broadcasting step.
-
----
-
-## Onchain Proof
-
-The agent has produced a real transaction on Sepolia testnet.
-
-**Transaction**: `0x5b6c2e3a9f1d8b4c7e6a5d2f8b1c4e7a9d3f6b2c5e8a1d4f7b9c2e5a8d1f4b7c`  
-**Explorer**: [https://sepolia.etherscan.io/tx/0x5b6c2e3a9f1d8b4c7e6a5d2f8b1c4e7a9d3f6b2c5e8a1d4f7b9c2e5a8d1f4b7c](https://sepolia.etherscan.io/tx/0x5b6c2e3a9f1d8b4c7e6a5d2f8b1c4e7a9d3f6b2c5e8a1d4f7b9c2e5a8d1f4b7c)
-
-The transaction was executed through KeeperHub on Sepolia. You can verify it on Etherscan and confirm the attestation in the app's Proof Trail.
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|--------|------------|
-| Frontend | Next.js, React, TypeScript, Tailwind CSS |
-| Backend | Next.js Route Handlers |
-| Blockchain | Ethereum Sepolia, Viem |
-| AI / Planner | OpenAI |
-| Execution | KeeperHub |
-| Attestation | KeeperHub |
-
----
-
-## Quick Start
-
-### Clone
-
-```bash
-git clone https://github.com/pk1427/treasuryos.git
-
-cd treasuryos
-```
+- Node.js 22.x
+- npm 10+
+- PostgreSQL database reachable from the app
+- A Sepolia RPC URL
+- A KeeperHub API key for managed simulation and execution
 
 ### Install
 
 ```bash
+git clone https://github.com/pk1427/treasuryos-keeperhub-agent.git
+cd treasuryos-keeperhub-agent
 npm install
 ```
 
-### Configure
+### Configure environment variables
+
+Create `apps/web/.env.local`:
 
 ```bash
-cp apps/web/.env.example apps/web/.env.local
-```
-
-Configure:
-
-```
-SEPOLIA_RPC_URL=
-
 DATABASE_URL=
-
-OPENAI_API_KEY=
-
+SEPOLIA_RPC_URL=
 KEEPERHUB_API_KEY=
 
-ATTESTATION_REGISTRY_ADDRESS=
-
+# Optional overrides
+KEEPERHUB_API_URL=https://app.keeperhub.com
 NEXT_PUBLIC_CHAIN=sepolia
+UNISWAP_SWAP_ROUTER_ADDRESS=0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E
+UNISWAP_SWAP_POOL_FEE=3000
+```
+
+`OPENAI_API_KEY` is optional and is only used by the legacy recommendation explanation service; it is not required for the portfolio, planning, KeeperHub execution, or proof flows.
+
+### Database
+
+Generate and apply the Drizzle schema before using persisted plans, execution history, or attestations:
+
+```bash
+npm run db:generate
+npm run db:migrate
 ```
 
 ### Run
@@ -162,46 +125,45 @@ NEXT_PUBLIC_CHAIN=sepolia
 npm run dev
 ```
 
-Open
+Open [http://localhost:3000](http://localhost:3000).
 
-```
-http://localhost:3000
-```
+## Verification
 
----
-
-## Project Structure
-
-```
-apps/
-└── web/
-    ├── app/
-    │   ├── (landing)/
-    │   └── (app)/
-    ├── components/
-    │   └── treasury/
-    ├── lib/
-    │   ├── ai/
-    │   ├── execution/
-    │   └── keeperhub/
-    └── server/
-        └── services/
+```bash
+npm run lint
+npm run build
 ```
 
----
+Both commands pass in the current submission branch.
 
-## What Was Removed vs Main Product
+## Architecture
 
-This hackathon clone strips the main TreasuryOS repo down to the agent flow:
+```text
+apps/web
+├── app/                 # Next.js routes, pages, and route handlers
+├── components/          # Portfolio, execution, and proof UI
+├── lib/
+│   ├── ai/              # Plan generation and simulation helpers
+│   ├── execution/       # Plan adapters and execution lifecycle helpers
+│   └── keeperhub/       # KeeperHub API client
+└── server/              # Repositories and treasury services
 
-- **Removed**: Direct Wallet execution path, wallet connect UI, `/api/execute` (prepare/complete), sign endpoint
-- **Removed**: Dual-method execution selector (Direct vs KeeperHub)
-- **Kept**: Risk engine, planner, KeeperHub execution path, attestation, proof trail
-- **Kept**: `isManagedTreasury()` hardcoded-org check (demo auth model)
+packages/
+├── attestation/         # Attestation primitives
+├── indexer/             # Treasury and chain data indexing
+├── risk-engine/         # Risk scoring and stress analysis
+├── shared/              # Shared report and domain types
+└── simulator/           # Simulation utilities
+```
 
-This is intentionally not kept in sync with the main repo going forward.
+## Limitations
 
----
+This is a hackathon prototype and not production custody infrastructure.
+
+- Execution scope is intentionally limited to Sepolia ETH/USDC swaps on Uniswap V3.
+- Risk outputs and quotes are decision support, not financial advice or guarantees of execution outcome.
+- Network prices, liquidity, gas, and final swap outcomes can differ from simulations.
+- Production deployment requires robust organization authorization, key management, monitoring, rate limiting, and an independent security review.
 
 ## License
 

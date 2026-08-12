@@ -17,9 +17,7 @@ import { cn } from "@/lib/utils";
 import { shortenHash } from "@/lib/utils";
 import { useTreasurySession } from "@/components/treasury/session-context";
 import type { ExecutionPlan, PlanStep } from "@/lib/ai/plan-types";
-import { StatusPill, WorkflowStepper } from "@/components/ui/treasury-primitives";
-
-const KEEPERHUB_STEPS = ["Generate", "Simulate", "Execute"];
+import { StatusPill } from "@/components/ui/treasury-primitives";
 
 export default function ExecutionPage() {
   const session = useTreasurySession();
@@ -41,6 +39,7 @@ export default function ExecutionPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [simulation, setSimulation] = useState<Record<string, unknown> | null>(null);
   const [simulating, setSimulating] = useState(false);
+  const [publishConfirmationOpen, setPublishConfirmationOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"live" | "history">("live");
   const [executionHistory, setExecutionHistory] = useState<
     Array<{
@@ -58,26 +57,13 @@ export default function ExecutionPage() {
   useEffect(() => {
     const historyWallet = report?.address ?? address;
     if (!historyWallet) return;
-    fetch(`/api/execute?wallet=${historyWallet}`)
+    fetch(`/api/execution-history?wallet=${historyWallet}`)
       .then((response) => response.ok ? response.json() : Promise.reject(new Error("History unavailable")))
       .then(({ history }) => setExecutionHistory(history.map((entry: { id: string; executionId: string | null; createdAt: string; txHash: string; status: string; executionMode: string | null; reportHash: string | null; gasUsed: string | null }) => ({ date: new Date(entry.createdAt).toLocaleString(), txHash: entry.txHash, explorer: `https://sepolia.etherscan.io/tx/${entry.txHash}`, status: entry.status, executionMode: entry.executionMode, reportHash: entry.reportHash, executionId: entry.executionId ?? entry.id, gasUsed: entry.gasUsed }))))
       .catch(() => undefined);
   }, [address, report?.address, executionResult]);
 
   const locked = !isKeeperHubManaged;
-  const activeStep =
-    planStatus === "SIGNED" || (planStatus === "APPROVED" && simulation)
-      ? "Execute"
-      : planStatus === "APPROVED"
-        ? "Simulate"
-        : "Generate";
-  const completedThrough =
-    planStatus === "SIGNED" || (planStatus === "APPROVED" && simulation)
-      ? 2
-      : planStatus === "APPROVED"
-        ? 1
-        : 0;
-
   async function loadPlan() {
     if (!report?.address) return;
     setLoading(true);
@@ -147,33 +133,17 @@ export default function ExecutionPage() {
   const usdcBalanceAfter = expectedOutcome
     ? usdcBalanceBefore + (plan.steps.find((s) => s.action === "swap" && s.toAsset === "USDC")?.amountUsd ?? 0)
     : usdcBalanceBefore;
-  const deltaUsd = usdcBalanceAfter - usdcBalanceBefore;
-  const deltaEth = ethExposureBefore - ethExposureAfter;
 
   const slippageBps = 50;
   const minReceived = expectedOutcome
     ? (plan.steps.find((s) => s.action === "swap" && s.toAsset === "USDC")?.amountUsd ?? 0) * (1 - slippageBps / 10000)
     : 0;
+  const simulationPassed = Boolean((simulation as { overallSuccess?: boolean } | null)?.overallSuccess);
 
   return (
     <div className="min-h-screen bg-zinc-950">
-      <div className="border-b border-white/10 bg-zinc-950/90">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 sm:px-6 lg:px-8">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-cyan-300">
-              TreasuryOS — Agent Execution
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold text-white">
-              Agent Execution
-            </h1>
-            <p className="mt-1 text-sm text-zinc-400">
-              The agent scans the treasury, decides on an action using the risk engine + planner, and executes it onchain via KeeperHub.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <h1 className="mb-6 text-xl font-semibold tracking-tight text-slate-950">Execution</h1>
         {locked ? (
           <Card className="rounded-xl border-amber-500/30 bg-amber-500/10">
             <CardContent className="flex items-start gap-3 p-6">
@@ -187,26 +157,7 @@ export default function ExecutionPage() {
             </CardContent>
           </Card>
         ) : executionResult ? (
-          <div className="space-y-6">
-            <ExecutionConfirmation result={executionResult} reportHash={reportHash} />
-            <BeforeAfterPanel
-              ethExposureBefore={ethExposureBefore}
-              ethExposureAfter={ethExposureAfter}
-              usdcBalanceBefore={usdcBalanceBefore}
-              usdcBalanceAfter={usdcBalanceAfter}
-              deltaUsd={deltaUsd}
-              deltaEth={deltaEth}
-              actualOutput={executionResult.actualOutput}
-              postExecution={executionResult.postExecution}
-            />
-            <ProofOfExecution
-              txHash={executionResult.txHash}
-              explorer={executionResult.explorer}
-              reportHash={reportHash}
-              executionMode={executionResult.executionMode}
-              keeperhub={executionResult.keeperhub}
-            />
-          </div>
+          <ExecutionResult result={executionResult} reportHash={reportHash} ethExposureBefore={ethExposureBefore} ethExposureAfter={ethExposureAfter} usdcBalanceBefore={usdcBalanceBefore} usdcBalanceAfter={usdcBalanceAfter} />
         ) : (
           <div className="space-y-6">
             <div className="flex gap-2 border-b border-white/10 pb-2">
@@ -250,40 +201,12 @@ export default function ExecutionPage() {
               <ExecutionError error={error} onRetry={loadPlan} />
             ) : plan && plan.steps.length > 0 ? (
               <div className="space-y-6">
-                <section className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-4">
-                  <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-cyan-200">
-                    Agent execution workflow
-                  </p>
-                  <WorkflowStepper
-                    steps={KEEPERHUB_STEPS}
-                    activeStep={activeStep}
-                    completedThrough={completedThrough}
-                  />
-                  <p className="mt-3 text-xs text-zinc-400">
-                    KeeperHub executes this plan server-side through the organization wallet. No MetaMask signing is required.
-                  </p>
-                </section>
-                <div className="flex flex-wrap items-center gap-2">
-                  <StatusPill tone="success">
-                    KeeperHub treasury verified
-                  </StatusPill>
-                  <StatusPill tone="neutral">
-                    Organization wallet
-                  </StatusPill>
-                </div>
-                <AgentReasoningCard plan={plan} planStatus={planStatus ?? "PLANNED"} simulationPassed={Boolean((simulation as { overallSuccess?: boolean } | null)?.overallSuccess)} slippageBps={slippageBps} minReceived={minReceived} />
-                <div className="flex flex-wrap gap-3">
-                  {planStatus === "APPROVED" && simulation ? (
-                    <div className="flex items-center gap-2 rounded-lg border border-violet-500/20 bg-violet-500/5 px-3 py-2">
-                      <Badge variant="outline" className="normal-case border-violet-400/50 text-violet-200">
-                        KeeperHub
-                      </Badge>
-                      <span className="text-xs text-zinc-400">Sponsored execution • Private routing • Gas sponsorship</span>
-                    </div>
-                  ) : null}
+                <ExecutionScope plan={plan} />
+                <AgentReasoningCard plan={plan} planStatus={planStatus ?? "PLANNED"} simulationPassed={simulationPassed} slippageBps={slippageBps} minReceived={minReceived} />
+                <div className="-mt-3 flex flex-wrap items-center gap-3 border-t border-slate-200 pt-5">
                   {planStatus === "PLANNED" ? (
                     <Button
-                      variant="secondary"
+                      className="bg-violet-600 text-white hover:bg-violet-700"
                       disabled={actionLoading}
                       onClick={async () => {
                         if (!planId) return;
@@ -306,11 +229,11 @@ export default function ExecutionPage() {
                       }}
                     >
                       {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
-                      Approve Plan
+                      Approve plan
                     </Button>
                   ) : null}
                   {planStatus === "APPROVED" && !simulation ? (
-                    <Button variant="secondary" onClick={async () => {
+                    <Button className="bg-violet-600 text-white hover:bg-violet-700" onClick={async () => {
                       setSimulating(true);
                       try {
                         const response = await fetch(`/api/execution-plan/${planId}/simulate`, {
@@ -334,63 +257,82 @@ export default function ExecutionPage() {
                       Simulate
                     </Button>
                   ) : null}
-                  {(planStatus === "APPROVED" && simulation) ? (
-                    <Button onClick={executePlan} disabled={actionLoading}>
-                      {actionLoading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
-                      Execute via KeeperHub
+                  {(planStatus === "APPROVED" && simulationPassed) ? (
+                    <Button onClick={() => setPublishConfirmationOpen(true)} disabled={actionLoading || publishConfirmationOpen} className="bg-violet-600 text-white hover:bg-violet-700">
+                      <Send className="h-4 w-4" />
+                      Publish to KeeperHub
                     </Button>
                   ) : null}
+                  {planStatus === "APPROVED" && simulationPassed && publishConfirmationOpen ? (
+                    <div className="w-full rounded-xl border border-violet-400/30 bg-violet-400/[0.08] p-4">
+                      <p className="text-sm font-medium text-violet-100">Confirm managed execution</p>
+                      <p className="mt-1 text-xs leading-5 text-zinc-400">KeeperHub&apos;s managed execution account will submit this simulated plan on Sepolia. Price, liquidity, and the final transaction outcome are not guaranteed.</p>
+                      <div className="mt-3 flex gap-2">
+                        <Button onClick={executePlan} disabled={actionLoading} className="bg-violet-600 hover:bg-violet-500">
+                          {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                          Confirm and submit
+                        </Button>
+                        <Button variant="ghost" onClick={() => setPublishConfirmationOpen(false)}>Cancel</Button>
+                      </div>
+                    </div>
+                  ) : null}
+                  {planStatus === "APPROVED" && simulation && !simulationPassed ? <p className="text-sm text-rose-600">Simulation did not pass. Review the plan or generate a new one before submitting.</p> : null}
                 </div>
-                {plan.warnings && plan.warnings.length > 0 ? (
-                  <div className="space-y-1">
-                    {plan.warnings.map((w, i) => (
-                      <p key={i} className="text-xs text-amber-400">{w}</p>
-                    ))}
-                  </div>
-                ) : null}
               </div>
             ) : plan && plan.steps.length === 0 ? (
-              <Card className="rounded-xl bg-zinc-900/70">
+              <div className="space-y-5"><ExecutionScope /><section className="border-t border-slate-200 pt-6">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
                     <Activity className="h-5 w-5 text-violet-300" />
-                    Agent Action Planner
+                    Execution plan
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
                   <p className="text-sm font-medium text-amber-200">No supported action is ready for this treasury.</p>
                   <p className="mt-1 text-xs text-zinc-400">
-                    The agent did not produce a deterministic Sepolia Uniswap V3 ETH → USDC swap. Review the current holdings or regenerate after the treasury changes.
+                    No supported action is available for this treasury. Review the current holdings or generate a new plan later.
                   </p>
                   <Button onClick={loadPlan} className="mt-3" variant="outline" size="sm">
                     <RefreshCw className="h-4 w-4 mr-2" />
                     Regenerate Plan
                   </Button>
                 </CardContent>
-              </Card>
+              </section></div>
             ) : (
-              <Card className="rounded-xl bg-zinc-900/70">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Activity className="h-5 w-5 text-violet-300" />
-                    Agent Action Planner
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-zinc-400">
-                    The agent will scan the treasury risk report and build a deterministic execution plan. Generating a plan does not submit any onchain transaction.
-                  </p>
-                  <Button onClick={loadPlan} className="mt-4" variant="secondary">
-                    <Activity className="h-4 w-4 mr-2" />
-                    Generate Agent Plan
-                  </Button>
-                </CardContent>
-              </Card>
+              <div className="space-y-5"><ExecutionScope /><section className="border-t border-slate-200 pt-6"><p className="text-base font-semibold text-slate-900">Create an execution plan</p><p className="mt-2 text-sm text-slate-500">The plan is based on the current treasury snapshot. Nothing is submitted at this step.</p><Button onClick={loadPlan} className="mt-4 bg-violet-600 hover:bg-violet-700"><Activity className="h-4 w-4" />Generate plan</Button></section></div>
             )}
           </div>
         )}
       </main>
     </div>
+  );
+}
+
+function ExecutionResult({ result, reportHash, ethExposureBefore, ethExposureAfter, usdcBalanceBefore, usdcBalanceAfter }: { result: { txHash: string; explorer: string; status: string; keeperhub?: { gasUsed: string; executedAt: string } | null }; reportHash?: string; ethExposureBefore: number; ethExposureAfter: number; usdcBalanceBefore: number; usdcBalanceAfter: number }) {
+  return <section className="max-w-3xl bg-white py-2"><div className="flex items-start justify-between gap-4"><div><div className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-emerald-600" /><h2 className="text-xl font-semibold text-slate-950">Execution confirmed</h2></div><p className="mt-2 text-sm text-slate-500">The managed execution account submitted this plan on Sepolia.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold capitalize text-emerald-700">{result.status}</span></div><dl className="mt-6 divide-y divide-slate-100 border-y border-slate-100"><ResultRow label="Transaction" value={shortenHash(result.txHash)} link={result.explorer} /><ResultRow label="Report" value={reportHash ? shortenHash(reportHash) : "—"} /><ResultRow label="ETH allocation" value={`${(ethExposureBefore * 100).toFixed(0)}% → ${(ethExposureAfter * 100).toFixed(0)}%`} /><ResultRow label="USDC balance" value={`$${usdcBalanceBefore.toLocaleString()} → $${usdcBalanceAfter.toLocaleString()}`} />{result.keeperhub ? <ResultRow label="Executed" value={new Date(result.keeperhub.executedAt).toLocaleString()} /> : null}</dl><div className="mt-5 flex items-center justify-between"><p className="text-xs text-slate-500">{result.keeperhub ? `${Number(result.keeperhub.gasUsed).toLocaleString()} gas used` : ""}</p><Button asChild className="bg-violet-600 text-white hover:bg-violet-700"><a href="/proof-trail">View proof trail <ArrowRight className="h-4 w-4" /></a></Button></div></section>;
+}
+function ResultRow({ label, value, link }: { label: string; value: string; link?: string }) { return <div className="flex items-center justify-between gap-4 py-3 text-sm"><dt className="text-slate-500">{label}</dt><dd className="flex items-center gap-2 font-mono text-xs text-slate-800">{value}{link ? <a href={link} target="_blank" rel="noreferrer" className="text-violet-600"><ExternalLink className="h-4 w-4" /></a> : null}</dd></div>; }
+
+function ExecutionScope({ plan }: { plan?: ExecutionPlan | null }) {
+  const swapStep = plan?.steps.find((step) => step.action === "swap");
+  const planSummary = swapStep
+    ? `${swapStep.amountToken ?? `${swapStep.amountUsd?.toLocaleString() ?? "Planned"} ${swapStep.fromAsset ?? ""}`} → ${swapStep.toAsset ?? ""}`
+    : "Generate a plan to review the proposed action.";
+
+  return (
+    <section className="border-b border-slate-200 pb-6" aria-labelledby="execution-scope-title">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <p id="execution-scope-title" className="text-sm font-semibold text-violet-700">Execution scope</p>
+          <p className="mt-1 text-sm text-zinc-200">{planSummary}</p>
+        </div>
+        {plan ? <StatusPill tone="ai">Plan ready</StatusPill> : null}
+      </div>
+      <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+        <div><dt className="font-medium text-slate-500">Available scope</dt><dd className="mt-1 text-slate-800">Sepolia · ETH/USDC swaps · Uniswap V3</dd></div>
+        <div><dt className="font-medium text-slate-500">Execution policy</dt><dd className="mt-1 text-slate-800">$50,000 limit · 0.5% slippage cap · 10-minute expiry</dd></div>
+      </dl>
+    </section>
   );
 }
 
@@ -415,7 +357,7 @@ function AgentReasoningCard({
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Activity className="h-5 w-5 text-violet-300" />
-          Agent Reasoning & Plan
+          Proposed plan
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -444,8 +386,8 @@ function AgentReasoningCard({
           </div>
         </div>
 
-        <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/10 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-cyan-200">Quote</p>
+        <div className="border-y border-slate-200 py-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Quote</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
             <div>
               <p className="text-xs text-zinc-500">Est. output</p>
@@ -457,29 +399,16 @@ function AgentReasoningCard({
             </div>
             <div>
               <p className="text-xs text-zinc-500">Network</p>
-              <p className="font-mono text-sm text-amber-300">Sepolia testnet — pricing may not reflect market value</p>
+              <p className="font-mono text-sm text-slate-600">Sepolia testnet</p>
             </div>
           </div>
         </div>
 
-        <div>
-          <p className="mb-3 text-xs font-medium uppercase text-zinc-500">Preconditions</p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <PreconditionCheck label="KeeperHub treasury verified" passed={true} />
-            <PreconditionCheck label="Report fresh" passed={planStatus !== "STALE"} />
-            <PreconditionCheck label="Plan approved" passed={["APPROVED", "SIGNED"].includes(planStatus)} />
-            <PreconditionCheck label="Simulation passed" passed={simulationPassed} />
-            <PreconditionCheck label="KeeperHub authorization active" passed={true} />
-          </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <PreconditionCheck label="Treasury verified" passed />
+          <PreconditionCheck label="Snapshot current" passed={planStatus !== "STALE"} />
+          <PreconditionCheck label="Simulation passed" passed={simulationPassed} />
         </div>
-
-        {plan.warnings && plan.warnings.length > 0 ? (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
-            {plan.warnings.map((w, i) => (
-              <p key={i} className="text-xs text-amber-300">{w}</p>
-            ))}
-          </div>
-        ) : null}
       </CardContent>
     </Card>
   );
@@ -495,239 +424,6 @@ function PreconditionCheck({ label, passed }: { label: string; passed: boolean }
       )}
       <span className={passed ? "text-zinc-300" : "text-zinc-500"}>{label}</span>
     </div>
-  );
-}
-
-function ExecutionConfirmation({ result, reportHash }: { result: { txHash: string; explorer: string; status: string }; reportHash?: string }) {
-  const confirmed = result.status === "confirmed" || result.status === "success";
-  return (
-    <Card className={`rounded-2xl ${confirmed ? "border-emerald-500/30 bg-emerald-500/10" : "border-amber-500/30 bg-amber-500/10"}`}>
-      <CardContent className="p-6">
-        <div className="flex items-center gap-3 mb-4">
-          {confirmed ? <CheckCircle2 className="h-6 w-6 text-emerald-400" /> : <Loader2 className="h-6 w-6 animate-spin text-amber-300" />}
-          <h2 className={`text-xl font-semibold ${confirmed ? "text-emerald-200" : "text-amber-200"}`}>{confirmed ? "Execution Complete" : "KeeperHub Execution Pending"}</h2>
-        </div>
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-zinc-400">Transaction</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-zinc-300">{result.txHash ? shortenHash(result.txHash) : "Awaiting onchain transaction"}</span>
-              {result.txHash ? <Button asChild variant="ghost" size="icon" aria-label="View on Etherscan">
-                <a href={result.explorer} target="_blank" rel="noreferrer">
-                  <ExternalLink className="h-4 w-4" />
-                </a>
-              </Button> : null}
-            </div>
-          </div>
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-zinc-400">Status</span>
-            <Badge variant="low" className="normal-case">{result.status}</Badge>
-          </div>
-          {reportHash ? (
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-zinc-400">Report Hash</span>
-              <span className="font-mono text-xs text-zinc-300">{shortenHash(reportHash)}</span>
-            </div>
-          ) : null}
-        </div>
-        <div className="mt-4 flex flex-wrap gap-3">
-          {confirmed ? <Button asChild variant="secondary" size="sm">
-            <a href="/proof-trail">View Proof Trail <ArrowRight className="h-4 w-4" /></a>
-          </Button> : null}
-          <Button asChild variant="outline" size="sm">
-            <a href="/proof-attestation">View Attestations</a>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function BeforeAfterPanel({ ethExposureBefore, ethExposureAfter, usdcBalanceBefore, usdcBalanceAfter, deltaUsd, deltaEth, actualOutput, postExecution }: {
-  ethExposureBefore: number;
-  ethExposureAfter: number;
-  usdcBalanceBefore: number;
-  usdcBalanceAfter: number;
-  deltaUsd: number;
-  deltaEth: number;
-  actualOutput?: { asset: "USDC"; amount: string } | null;
-  postExecution?: {
-    totalValueUsd: number;
-    ethValueUsd: number;
-    usdcValueUsd: number;
-    ethAllocation: number;
-    usdcAllocation: number;
-  } | null;
-}) {
-  if (postExecution) {
-    return (
-      <Card className="rounded-xl bg-zinc-900/70">
-        <CardHeader>
-          <CardTitle className="text-base">Confirmed Onchain Outcome</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="mb-4 text-sm text-zinc-400">
-            Wallet balances were re-scanned after the transaction was mined.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <OutcomeMetric label="ETH Allocation" value={`${(postExecution.ethAllocation * 100).toFixed(1)}%`} />
-            <OutcomeMetric label="USDC Allocation" value={`${(postExecution.usdcAllocation * 100).toFixed(1)}%`} tone="success" />
-            <OutcomeMetric
-              label="USDC Received"
-              value={actualOutput ? `${Number(actualOutput.amount).toLocaleString(undefined, { maximumFractionDigits: 6 })} ${actualOutput.asset}` : "Verified in wallet"}
-              tone="success"
-            />
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <Card className="rounded-xl bg-zinc-900/70">
-      <CardHeader>
-        <CardTitle className="text-base">Plan Estimate</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-lg border border-white/10 bg-zinc-950/50 p-4">
-            <p className="text-xs uppercase text-zinc-500">ETH Exposure</p>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-sm text-zinc-400">{(ethExposureBefore * 100).toFixed(0)}%</span>
-              <span className="text-xs text-zinc-600">→</span>
-              <span className="font-mono text-sm text-emerald-300">{(ethExposureAfter * 100).toFixed(0)}%</span>
-            </div>
-          </div>
-          <div className="rounded-lg border border-white/10 bg-zinc-950/50 p-4">
-            <p className="text-xs uppercase text-zinc-500">USDC Balance</p>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-mono text-sm text-zinc-400">${usdcBalanceBefore.toLocaleString()}</span>
-              <span className="text-xs text-zinc-600">→</span>
-              <span className="font-mono text-sm text-emerald-300">${usdcBalanceAfter.toLocaleString()}</span>
-            </div>
-          </div>
-          <div className="rounded-lg border border-white/10 bg-zinc-950/50 p-4">
-            <p className="text-xs uppercase text-zinc-500">Modelled Change</p>
-            <p className="mt-2 font-mono text-sm text-emerald-300">
-              +${deltaUsd.toLocaleString()} USDC / −{(deltaEth * 100).toFixed(0)} percentage points ETH allocation
-            </p>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function OutcomeMetric({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  tone?: "neutral" | "success";
-}) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-zinc-950/50 p-4">
-      <p className="text-xs uppercase text-zinc-500">{label}</p>
-      <p className={cn("mt-2 font-mono text-sm", tone === "success" ? "text-emerald-300" : "text-zinc-200")}>
-        {value}
-      </p>
-    </div>
-  );
-}
-
-function ProofOfExecution({
-  txHash,
-  explorer,
-  reportHash,
-  attestationHash,
-  executionMode,
-  keeperhub,
-}: {
-  txHash: string;
-  explorer: string;
-  reportHash?: string;
-  attestationHash?: string;
-  executionMode?: string;
-  keeperhub?: {
-    executionId: string;
-    transactionHash: string;
-    explorerUrl: string;
-    chainId: number;
-    gasUsed: string;
-    sponsored: boolean;
-    finalStatus: string;
-    executedAt: string;
-  } | null;
-}) {
-  return (
-    <Card className="rounded-xl bg-zinc-900/70">
-      <CardContent className="p-6">
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-sm text-zinc-400">Transaction</span>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-zinc-300">{shortenHash(txHash)}</span>
-              <Button asChild variant="ghost" size="icon" aria-label="View on Etherscan">
-                <a href={explorer} target="_blank" rel="noreferrer">
-                  <ExternalLink className="h-4 w-4" />
-                </a>
-              </Button>
-            </div>
-          </div>
-          {executionMode === "keeperhub" && keeperhub ? (
-            <div className="rounded-lg border border-violet-500/30 bg-violet-500/10 p-3 space-y-2">
-              <div className="flex items-center gap-2">
-                <Badge variant="outline" className="normal-case border-violet-400/50 text-violet-200">
-                  KeeperHub
-                </Badge>
-                <Badge variant={keeperhub.sponsored ? "low" : "medium"} className="normal-case">
-                  {keeperhub.sponsored ? "Sponsored" : "Self-funded"}
-                </Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs uppercase text-zinc-500">Execution ID</span>
-                <span className="font-mono text-xs text-zinc-300">{shortenHash(keeperhub.executionId)}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs uppercase text-zinc-500">Chain ID</span>
-                <span className="font-mono text-xs text-zinc-300">{keeperhub.chainId}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs uppercase text-zinc-500">Gas Used</span>
-                <span className="font-mono text-xs text-zinc-300">{Number(keeperhub.gasUsed).toLocaleString()}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs uppercase text-zinc-500">Final Status</span>
-                <Badge variant="low" className="normal-case">{keeperhub.finalStatus}</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs uppercase text-zinc-500">Executed At</span>
-                <span className="font-mono text-xs text-zinc-300">{new Date(keeperhub.executedAt).toLocaleString()}</span>
-              </div>
-            </div>
-          ) : null}
-          {reportHash ? (
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-zinc-400">Report Hash</span>
-              <span className="font-mono text-xs text-zinc-300">{shortenHash(reportHash)}</span>
-            </div>
-          ) : null}
-          {attestationHash ? (
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-zinc-400">Attestation</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-xs text-zinc-300">{shortenHash(attestationHash)}</span>
-              </div>
-            </div>
-          ) : null}
-          <Button asChild variant="secondary" size="sm">
-            <a href="/proof-trail">View full Proof Trail <ArrowRight className="h-4 w-4" /></a>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 
